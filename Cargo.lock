@@ -516,7 +516,7 @@ source = "git+https://github.com/ComlineProject/runtime?rev=e7362217e95f8d22bbce
 [[package]]
 name = "comline-codegen"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=ca5fae8c9c22753e33dbd801f436c714909cb2aa#ca5fae8c9c22753e33dbd801f436c714909cb2aa"
+source = "git+https://github.com/ComlineProject/generation?rev=72155b989a82155bff3f969ce463998ab4b16bb3#72155b989a82155bff3f969ce463998ab4b16bb3"
 dependencies = [
  "comline-core",
  "eyre",
@@ -530,7 +530,7 @@ dependencies = [
 [[package]]
 name = "comline-codegen-rust"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/comline-rust?rev=232b41e75a3b377db374d337affffc2f50c31758#232b41e75a3b377db374d337affffc2f50c31758"
+source = "git+https://github.com/ComlineProject/comline-rust?rev=8814fc087b30e4b4b88bb0718566248a298f9687#8814fc087b30e4b4b88bb0718566248a298f9687"
 dependencies = [
  "comline-codegen",
  "comline-core",
@@ -540,7 +540,7 @@ dependencies = [
 [[package]]
 name = "comline-codegen-typescript"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/comline-typescript?rev=af3f29eeb6ef7f3bd4720d1c2c30146636ca8159#af3f29eeb6ef7f3bd4720d1c2c30146636ca8159"
+source = "git+https://github.com/ComlineProject/comline-typescript?rev=faec1a8a27451327a0d8464d3c12521fd41fd730#faec1a8a27451327a0d8464d3c12521fd41fd730"
 dependencies = [
  "comline-codegen",
  "comline-core",
@@ -550,7 +550,7 @@ dependencies = [
 [[package]]
 name = "comline-core"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/core?rev=4ab870539d763a6ca611db8339db02134af18328#4ab870539d763a6ca611db8339db02134af18328"
+source = "git+https://github.com/ComlineProject/core?rev=ad3728d3290d35d4e99930d4b04b98fb21dadb69#ad3728d3290d35d4e99930d4b04b98fb21dadb69"
 dependencies = [
  "ariadne",
  "blake3",
@@ -581,12 +581,12 @@ dependencies = [
 [[package]]
 name = "comline-core-stdlib"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/core?rev=4ab870539d763a6ca611db8339db02134af18328#4ab870539d763a6ca611db8339db02134af18328"
+source = "git+https://github.com/ComlineProject/core?rev=ad3728d3290d35d4e99930d4b04b98fb21dadb69#ad3728d3290d35d4e99930d4b04b98fb21dadb69"
 
 [[package]]
 name = "comline-doc-html"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=ca5fae8c9c22753e33dbd801f436c714909cb2aa#ca5fae8c9c22753e33dbd801f436c714909cb2aa"
+source = "git+https://github.com/ComlineProject/generation?rev=72155b989a82155bff3f969ce463998ab4b16bb3#72155b989a82155bff3f969ce463998ab4b16bb3"
 dependencies = [
  "comline-codegen",
  "eyre",
@@ -597,7 +597,7 @@ dependencies = [
 [[package]]
 name = "comline-doc-markdown"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=ca5fae8c9c22753e33dbd801f436c714909cb2aa#ca5fae8c9c22753e33dbd801f436c714909cb2aa"
+source = "git+https://github.com/ComlineProject/generation?rev=72155b989a82155bff3f969ce463998ab4b16bb3#72155b989a82155bff3f969ce463998ab4b16bb3"
 dependencies = [
  "comline-codegen",
  "eyre",
@@ -608,7 +608,7 @@ dependencies = [
 [[package]]
 name = "comline-ir-formats"
 version = "0.0.0"
-source = "git+https://github.com/ComlineProject/core?rev=4ab870539d763a6ca611db8339db02134af18328#4ab870539d763a6ca611db8339db02134af18328"
+source = "git+https://github.com/ComlineProject/core?rev=ad3728d3290d35d4e99930d4b04b98fb21dadb69#ad3728d3290d35d4e99930d4b04b98fb21dadb69"
 dependencies = [
  "ciborium",
  "serde",
