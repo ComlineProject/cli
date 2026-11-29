@@ -9,6 +9,7 @@
 //! `compile_package` — no `.comline/` write, no version bump. `"all"` or an
 //! explicit list reads committed versions from the CAS chain instead.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -22,7 +23,7 @@ use comline_codegen::config::{
     self as gen_config, ComlineToml, DeclaredLang, Overrides, VersionSpec,
 };
 use comline_codegen::docs::{self, Topic};
-use comline_codegen::protocol::{Description, TargetLanguage};
+use comline_codegen::protocol::{Description, Provenance, TargetLanguage};
 use comline_codegen::versions::LangVersion;
 use comline_codegen::{
     checks, features, GenerateRequest, Mode, PackageMeta, Registry, Resolved, Unresolved,
@@ -31,7 +32,7 @@ use comline_core::diagnostics::{Diagnostic, Severity};
 use comline_core::package::build::{self, cas::ObjectStore};
 use comline_core::package::config::ir::frozen::{self, FrozenUnit as ConfigUnit};
 use comline_core::schema::idl::constants::SCHEMA_EXTENSION;
-use comline_core::schema::ir::frozen::unit::{schema_namespace_as_path, FrozenUnit};
+use comline_core::schema::ir::frozen::unit::{schema_namespace, FrozenUnit};
 use miette::{miette, IntoDiagnostic, Result, WrapErr};
 
 /// The generator registry, composed from the per-language `comline-codegen-*`
@@ -72,12 +73,18 @@ pub fn run(
 /// One package version to emit: its version string and the schemas it had.
 struct GenVersion {
     package_version: String,
-    schemas: Vec<(String, Vec<FrozenUnit>)>, // (namespace path, frozen units)
+    schemas: Vec<(String, Vec<FrozenUnit>)>, // (canonical namespace, frozen units)
 
     /// The names the version gives its dependencies. A dependency's schemas
-    /// are among `schemas`, under its name as the namespace's first segment;
-    /// this is how a generator tells them from the package's own.
+    /// are among `schemas`, under its name as the namespace's first segment.
+    /// Filled for a generator that reads names instead of `provenance`.
     dependencies: Vec<String>,
+
+    /// Which package each of `schemas` came from, by namespace: how a
+    /// generator tells a dependency's from the package's own. A working
+    /// tree's is the compile's, a built version's is worked out from what its
+    /// store kept of it (`StoredProvenance`).
+    provenance: BTreeMap<String, Provenance>,
 
     /// The version's own `wire.format`: a built version keeps the format it
     /// was built with.
@@ -156,23 +163,37 @@ fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bo
     // `::` flattened to `-` so it is a valid crate name.
     let package_name = context.config.name.value.replace("::", "-");
 
-    // The working-tree schemas, used for `package_versions = "latest"`.
+    // The working-tree schemas, used for `package_versions = "latest"`, by
+    // their canonical namespace (`a::b`, as the IR and the facts have it).
     let live_schemas: Vec<(String, Vec<FrozenUnit>)> = context
         .schema_contexts
         .iter()
         .filter_map(|sc| {
             let sc = sc.borrow();
             let units = sc.frozen_schema.borrow().clone()?;
-            Some((sc.namespace.join("/"), units))
+            Some((sc.namespace_joined(), units))
         })
         .collect();
 
-    // The names the package gives its dependencies, the way core splits a
-    // package's schemas from its dependencies'.
-    let live_dependencies: Vec<String> = context
-        .dependency_configs
+    // Which package each of them came from, as the compile stamped it.
+    let live_provenance: BTreeMap<String, Provenance> = context
+        .schema_contexts
         .iter()
-        .map(|(name, _)| name.clone())
+        .map(|sc| {
+            let sc = sc.borrow();
+            (sc.namespace_joined(), sc.provenance.clone().into())
+        })
+        .collect();
+
+    // The names the package gives its dependencies, from that.
+    let live_dependencies: Vec<String> = live_provenance
+        .values()
+        .filter_map(|p| match p {
+            Provenance::Dependency(name) => Some(name.clone()),
+            _ => None,
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
         .collect();
 
     // External generators, described once each. A target that names one
@@ -295,6 +316,7 @@ fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bo
             work_dir,
             &live_schemas,
             &live_dependencies,
+            &live_provenance,
             config_units,
         )?;
         if mode == Mode::Lib && versions.len() > 1 {
@@ -359,6 +381,7 @@ fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bo
                 encodings: Default::default(),
                 facts: None,
                 dependencies: gv.dependencies.clone(),
+                provenance: gv.provenance.clone(),
             };
             // The type each encoding the package uses maps to in this
             // language: comline.toml's mapping, else the declaring package's
@@ -543,6 +566,7 @@ fn expand_versions(
     work_dir: &Path,
     live: &[(String, Vec<FrozenUnit>)],
     live_dependencies: &[String],
+    live_provenance: &BTreeMap<String, Provenance>,
     live_config: &[ConfigUnit],
 ) -> Result<Vec<GenVersion>> {
     match spec {
@@ -559,6 +583,7 @@ fn expand_versions(
                 package_version,
                 schemas: live.to_vec(),
                 dependencies: live_dependencies.to_vec(),
+                provenance: live_provenance.clone(),
                 wire_format,
                 facts: FactsSource::WorkingTree,
             }])
@@ -604,10 +629,15 @@ fn gen_version_from_commit(
     commit: &comline_core::package::build::cas::objects::Commit,
     hash: &comline_core::package::build::cas::storage::Hash,
 ) -> Result<GenVersion> {
+    // Each schema by its canonical namespace, and the package it came from,
+    // worked out from the `dep_<name>` entries the version stored.
+    let stored = history::load_provenance(store, commit)?;
+    let mut provenance: BTreeMap<String, Provenance> = BTreeMap::new();
     let schemas = history::load_schemas(store, commit)?
         .into_iter()
         .map(|units| {
-            let ns = schema_namespace_as_path(&units).unwrap_or_default();
+            let ns = schema_namespace(&units).unwrap_or_default().to_string();
+            provenance.insert(ns.clone(), stored.of_schema(&units).into());
             (ns, units)
         })
         .collect();
@@ -627,6 +657,7 @@ fn gen_version_from_commit(
         package_version: version.to_owned(),
         schemas,
         dependencies,
+        provenance,
         wire_format: frozen::wire_format(&config).to_string(),
         facts: FactsSource::Commit(*hash),
     })
