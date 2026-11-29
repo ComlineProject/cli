@@ -365,3 +365,30 @@ fn a_chain_that_is_no_longer_given_up_is_dropped_when_the_protocol_is_accepted_a
     assert!(!manifest.contains("Upload.thumb"), "{manifest}");
     comline(&project, &["check"]).success();
 }
+
+#[test]
+fn probe_terminal_output() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = fixture_project(temp.path());
+    write_chain_packages(temp.path(), false);
+    let mut report = String::new();
+    let mut run = |label: &str, args: &[&str]| {
+        let out = comline_cmd().current_dir(&project).args(args).output().unwrap();
+        report.push_str(&format!(
+            "PROBE$ comline {}\nPROBE[exit {}]\n{}{}\n",
+            label,
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stderr).lines().map(|l| format!("PROBE| {l}\n")).collect::<String>(),
+            String::from_utf8_lossy(&out.stdout).lines().map(|l| format!("PROBE| {l}\n")).collect::<String>(),
+        ));
+    };
+    run("deps add c ../c --no-hash --accept-unverified", &["deps", "add", "c", "../c", "--no-hash", "--accept-unverified"]);
+    write_chain_packages(temp.path(), true);
+    run("check", &["check"]);
+    run("deps accept c", &["deps", "accept", "c"]);
+    run("deps accept c --yes", &["deps", "accept", "c", "--yes"]);
+    run("deps accept c", &["deps", "accept", "c"]);
+    let manifest = fs::read_to_string(project.join("config.idp")).unwrap();
+    report.push_str(&manifest.lines().skip_while(|l| !l.starts_with("dependencies")).map(|l| format!("PROBE| {l}\n")).collect::<String>());
+    panic!("\n{report}");
+}
