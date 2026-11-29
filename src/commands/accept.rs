@@ -14,6 +14,7 @@ use comline_core::package::config::dependency::{DependencyConfig, DEPS_CACHE_DIR
 use comline_core::package::deps;
 use comline_core::schema::ir::frozen::unit::Guarantee;
 use comline_core::schema::ir::unverified;
+use comline_core::schema::ir::unverified::pin::{written_pins, Acceptance};
 use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::add::{
@@ -107,13 +108,33 @@ pub fn decide(
     ))
 }
 
-/// `{ A = ["schema_agreement"], B = [...] }`, as `config.idp` reads it.
-pub fn render(accepted: &BTreeMap<String, Vec<Guarantee>>) -> String {
-    let entries: Vec<String> = accepted
+/// Whether `accepted` already holds exactly the set `p` gives up: a pinned
+/// entry (`Billing = { bounded_size = [[...]] }`) isn't that set.
+pub fn already_accepted(accepted: &BTreeMap<String, Acceptance>, p: &Unverified) -> bool {
+    matches!(accepted.get(&p.protocol), Some(Acceptance::Set(set)) if *set == p.set)
+}
+
+/// Refuse to replace an entry written as pins with the set form: writing the
+/// pinned form isn't something `comline` does yet, and the set would accept
+/// every chain where the pins accepted some.
+pub fn keep_pinned(accepted: &BTreeMap<String, Acceptance>, wanted: &[Unverified]) -> Result<()> {
+    match wanted
         .iter()
-        .map(|(protocol, set)| format!("{protocol} = {}", unverified::written(set)))
-        .collect();
-    format!("{{ {} }}", entries.join(" "))
+        .find(|p| matches!(accepted.get(&p.protocol), Some(Acceptance::Pinned(_))))
+    {
+        Some(p) => Err(miette::miette!(
+            "`{}` is accepted by pinned chains in config.idp, which `comline` doesn't rewrite \
+             yet; edit its `accept_unverified` entry by hand",
+            p.protocol
+        )),
+        None => Ok(()),
+    }
+}
+
+/// `{ A = ["schema_agreement"] B = [...] }`, as `config.idp` reads it; one
+/// that has a pinned entry is a block, indented from `indent`.
+pub fn render(accepted: &BTreeMap<String, Acceptance>, indent: &str) -> String {
+    written_pins(accepted, indent, unit(indent))
 }
 
 /// `comline deps accept DEPENDENCY[::PROTOCOL]`.
@@ -151,13 +172,14 @@ pub fn run(work_dir: &Path, target: &str, yes: bool) -> Result<()> {
             ));
         }
     }
-    wanted.retain(|p| dependency.accept_unverified.get(&p.protocol) != Some(&p.set));
+    wanted.retain(|p| !already_accepted(&dependency.accept_unverified, p));
     if wanted.is_empty() {
         ui::success(format!(
             "Nothing to accept: {target} is already accepted as it stands"
         ));
         return Ok(());
     }
+    keep_pinned(&dependency.accept_unverified, &wanted)?;
 
     if !decide(name, &wanted, yes, "--yes")? {
         ui::note("Not accepted: config.idp is unchanged");
@@ -166,7 +188,7 @@ pub fn run(work_dir: &Path, target: &str, yes: bool) -> Result<()> {
 
     let mut accepted = dependency.accept_unverified.clone();
     for p in &wanted {
-        accepted.insert(p.protocol.clone(), p.set.clone());
+        accepted.insert(p.protocol.clone(), Acceptance::Set(p.set.clone()));
     }
     let updated = with_acceptance(&manifest, name, &accepted)
         .and_then(|updated| verify(&updated, &declared, name, &accepted).map(|()| updated))
@@ -174,7 +196,7 @@ pub fn run(work_dir: &Path, target: &str, yes: bool) -> Result<()> {
             miette::miette!(
                 "couldn't write the acceptance into config.idp safely ({problem}); add it to \
                  `{name}`'s entry by hand:\n    accept_unverified = {}",
-                render(&accepted)
+                render(&accepted, "    ")
             )
         })?;
 
@@ -201,15 +223,20 @@ pub fn run(work_dir: &Path, target: &str, yes: bool) -> Result<()> {
 pub fn with_acceptance(
     manifest: &str,
     name: &str,
-    accepted: &BTreeMap<String, Vec<Guarantee>>,
+    accepted: &BTreeMap<String, Acceptance>,
 ) -> Result<String, String> {
     let (block_open, block_close) =
         dependencies_block(manifest).ok_or("no `dependencies` block")?;
     let (entry_open, entry_close) = entry(manifest, block_open, block_close, name)
         .ok_or_else(|| format!("no `{name} = {{ ... }}` entry in it"))?;
-    let line = format!("accept_unverified = {}", render(accepted));
+    let close_indent = indent_of(manifest, entry_close);
+    let field_indent = format!("{close_indent}{}", unit(close_indent));
 
     if let Some((start, end)) = existing(manifest, entry_open, entry_close) {
+        let line = format!(
+            "accept_unverified = {}",
+            render(accepted, indent_of(manifest, start))
+        );
         return Ok(format!(
             "{}{line}{}",
             &manifest[..start],
@@ -217,6 +244,7 @@ pub fn with_acceptance(
         ));
     }
 
+    let line = format!("accept_unverified = {}", render(accepted, &field_indent));
     Ok(with_line(manifest, entry_close, &line))
 }
 
@@ -333,7 +361,7 @@ fn verify(
     updated: &str,
     before: &[DependencyConfig],
     name: &str,
-    accepted: &BTreeMap<String, Vec<Guarantee>>,
+    accepted: &BTreeMap<String, Acceptance>,
 ) -> Result<(), String> {
     let after = declared_dependencies(updated).map_err(|e| e.to_string())?;
     if after.len() != before.len() {
@@ -363,10 +391,13 @@ mod tests {
 
     const HEAD: &str = "congregation app\nspecification_version = 1\n";
 
-    fn both() -> BTreeMap<String, Vec<Guarantee>> {
+    fn both() -> BTreeMap<String, Acceptance> {
         BTreeMap::from([(
             "Billing".to_string(),
-            vec![Guarantee::SchemaAgreement, Guarantee::EncodingAgreement],
+            Acceptance::Set(vec![
+                Guarantee::SchemaAgreement,
+                Guarantee::EncodingAgreement,
+            ]),
         )])
     }
 

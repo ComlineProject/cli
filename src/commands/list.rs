@@ -12,6 +12,7 @@ use std::path::Path;
 use comline_core::package::config::dependency::{DependencyConfig, DependencySource};
 use comline_core::schema::ir::frozen::unit::Guarantee;
 use comline_core::schema::ir::unverified;
+use comline_core::schema::ir::unverified::pin::Acceptance;
 use miette::{IntoDiagnostic, Result, WrapErr};
 use serde_json::json;
 
@@ -109,18 +110,26 @@ fn short_hash(hash: &str) -> String {
 }
 
 /// `accepts Billing (schema agreement and encoding agreement)`, or nothing.
-fn accepted_text(accepted: &BTreeMap<String, Vec<Guarantee>>) -> String {
+fn accepted_text(accepted: &BTreeMap<String, Acceptance>) -> String {
     if accepted.is_empty() {
         return String::new();
     }
     let protocols: Vec<String> = accepted
         .iter()
-        .map(|(protocol, set)| match set.as_slice() {
+        .map(|(protocol, entry)| match guarantees(entry).as_slice() {
             [] => format!("{protocol} (nothing)"),
             set => format!("{protocol} ({})", unverified::describe(set)),
         })
         .collect();
     format!("accepts {}", protocols.join(", "))
+}
+
+/// The guarantees an entry accepts: its set, or the ones it pins chains of.
+fn guarantees(entry: &Acceptance) -> Vec<Guarantee> {
+    match entry {
+        Acceptance::Set(set) => set.clone(),
+        Acceptance::Pinned(pins) => pins.keys().copied().collect(),
+    }
 }
 
 /// The entry as `config.idp` writes it, in full.
@@ -140,7 +149,12 @@ fn as_json(dependency: &DependencyConfig) -> serde_json::Value {
     let accepted: BTreeMap<&str, Vec<&str>> = dependency
         .accept_unverified
         .iter()
-        .map(|(protocol, set)| (protocol.as_str(), set.iter().map(|g| g.name()).collect()))
+        .map(|(protocol, entry)| {
+            (
+                protocol.as_str(),
+                guarantees(entry).iter().map(|g| g.name()).collect(),
+            )
+        })
         .collect();
     json!({
         "name": dependency.name,
