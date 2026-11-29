@@ -12,6 +12,7 @@ use comline_core::package::config::dependency::{
     DependencyConfig, DependencySource, DEPS_CACHE_DIR,
 };
 use comline_core::package::deps;
+use comline_core::schema::ir::unverified::pin::Acceptance;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::accept::{self, entry, with_acceptance, with_line};
@@ -95,8 +96,9 @@ pub fn run(work_dir: &Path, name: &str, to: Option<Move>, accept_unverified: boo
             }
             _ => vec![],
         };
-        wanted.retain(|p| dependency.accept_unverified.get(&p.protocol) != Some(&p.set));
+        wanted.retain(|p| !accept::already_accepted(&dependency.accept_unverified, p));
         if !wanted.is_empty() {
+            accept::keep_pinned(&dependency.accept_unverified, &wanted)?;
             if !accept::decide(name, &wanted, accept_unverified, "--accept-unverified")? {
                 ui::note(format!(
                     "Not accepted: {name} wasn't pinned, config.idp is unchanged"
@@ -104,7 +106,9 @@ pub fn run(work_dir: &Path, name: &str, to: Option<Move>, accept_unverified: boo
                 return Ok(());
             }
             for p in wanted {
-                dependency.accept_unverified.insert(p.protocol, p.set);
+                dependency
+                    .accept_unverified
+                    .insert(p.protocol, Acceptance::Set(p.set));
             }
             resolved = resolve(&dependency);
         }

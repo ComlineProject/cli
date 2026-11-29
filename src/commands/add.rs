@@ -14,6 +14,7 @@ use comline_core::package::config::dependency::{
 use comline_core::package::config::idl::grammar as config_grammar;
 use comline_core::package::deps;
 use comline_core::package::layout::SCHEMAS_DIR;
+use comline_core::schema::ir::unverified::pin::Acceptance;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::{accept, core_err, ensure_project};
@@ -154,7 +155,7 @@ pub fn run(
             }
             dependency.accept_unverified = unverified
                 .into_iter()
-                .map(|p| (p.protocol, p.set))
+                .map(|p| (p.protocol, Acceptance::Set(p.set)))
                 .collect();
             resolved = resolve(&dependency);
         }
@@ -256,7 +257,7 @@ fn entry_fields(dependency: &DependencyConfig) -> Result<Vec<(&'static str, Stri
     if !dependency.accept_unverified.is_empty() {
         fields.push((
             ACCEPT_UNVERIFIED,
-            accept::render(&dependency.accept_unverified),
+            accept::render(&dependency.accept_unverified, ""),
         ));
     }
     if let Some((key, _)) = checked
