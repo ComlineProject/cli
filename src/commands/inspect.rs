@@ -12,7 +12,10 @@ use std::path::Path;
 use anstyle::{AnsiColor, Color, Style};
 use comline_codegen::connections;
 use comline_core::compat::{self, PackageFacts};
-use comline_core::inspect::{self, Acceptance, Choice, ProtocolSummary, Source};
+use comline_core::inspect::{
+    self, Acceptance, ChainMarker, ChainRow, Choice, ProtocolSummary, Source,
+};
+use comline_core::schema::ir::unverified::chain::text::MAX_SHOWN;
 use miette::{IntoDiagnostic, Result};
 
 use crate::commands::{core_err, ensure_project};
@@ -222,6 +225,11 @@ pub fn render(p: &ProtocolSummary, plain: bool) -> String {
         for cause in &row.causes {
             out += &format!("      because {cause}\n");
         }
+        for line in row.chains.as_deref().map(chain_lines).unwrap_or_default() {
+            for line in wrap(&line, WIDTH - INDENT.len()) {
+                out += &format!("{INDENT}{line}\n");
+            }
+        }
         match &row.acceptance {
             Acceptance::NotNeeded => {}
             Acceptance::Unknown => {
@@ -237,6 +245,222 @@ pub fn render(p: &ProtocolSummary, plain: bool) -> String {
         }
     }
     out
+}
+
+/// Where a guarantee's own lines (`because`, `accepted by`, its chains) start.
+const INDENT: &str = "      ";
+/// The columns a line fits.
+const WIDTH: usize = 80;
+
+/// `line` broken at its spaces to fit `width` columns, the lines after the
+/// first hanging four columns in from where it starts (past its spaces and
+/// arrows), so a long reason goes on under the line it belongs to.
+fn wrap(line: &str, width: usize) -> Vec<String> {
+    let lead = line.chars().take_while(|c| matches!(c, ' ' | '→')).count();
+    let split = line
+        .char_indices()
+        .nth(lead)
+        .map_or(line.len(), |(at, _)| at);
+    let (start, rest) = line.split_at(split);
+    let hang = " ".repeat(lead + 4);
+    let mut lines = vec![];
+    let mut current = start.to_string();
+    let mut first = true;
+    for word in rest.split(' ') {
+        if first {
+            current.push_str(word);
+            first = false;
+        } else if current.chars().count() + 1 + word.chars().count() <= width {
+            current.push(' ');
+            current.push_str(word);
+        } else {
+            lines.push(std::mem::replace(&mut current, format!("{hang}{word}")));
+        }
+    }
+    lines.push(current);
+    lines
+}
+
+/// The chains behind a given-up guarantee, one line each, worded as core
+/// words the note of a diagnostic about them (`chain/text.rs`): what the
+/// protocol gives up goes through how many chains and how many aren't
+/// acknowledged in the package being inspected, then each chain, its hops
+/// outward from the consumer and the state of each package on the last hop
+/// of its own. Core's text is made from the chains of the build, which
+/// `inspect` doesn't have, only the rows built from them; so this is the same
+/// text from the rows. At most core's `MAX_SHOWN` are shown; `--json` has all.
+fn chain_lines(chains: &[ChainRow]) -> Vec<String> {
+    let total = chains.len();
+    if total == 0 {
+        return vec![];
+    }
+    // The column the packages' states start in, the same for every chain.
+    let width = chains
+        .iter()
+        .take(MAX_SHOWN)
+        .flat_map(|chain| &chain.hops)
+        .map(|hop| hop.chars().count())
+        .max()
+        .unwrap_or(0);
+    let from = |chain: &ChainRow| {
+        chain
+            .from
+            .iter()
+            .map(|entry| format!("`{entry}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    if total == 1 {
+        let from = from(&chains[0]);
+        let mut lines = vec![if from.is_empty() {
+            "through 1 chain:".to_string()
+        } else {
+            format!("through 1 chain, from {from}:")
+        }];
+        lines.extend(
+            one_chain(&chains[0], width)
+                .into_iter()
+                .map(|line| format!("  {line}")),
+        );
+        return lines;
+    }
+    let first = |chain: &ChainRow| chain.packages.first().cloned();
+    let unacknowledged = chains
+        .iter()
+        .filter(|chain| first(chain).is_some_and(|p| p.asked && p.acknowledged_by.is_empty()))
+        .count();
+    let built = first(&chains[0]).map(|p| p.package).unwrap_or_default();
+    let counted = if unacknowledged == 0 {
+        format!("all acknowledged in `{built}`")
+    } else {
+        format!("{unacknowledged} not acknowledged in `{built}`")
+    };
+    let mut lines = vec![format!("through {total} chains, {counted}:")];
+    for (index, chain) in chains.iter().take(MAX_SHOWN).enumerate() {
+        let from = from(chain);
+        lines.push(if from.is_empty() {
+            format!("  {}.", index + 1)
+        } else {
+            format!("  {}. from {from}", index + 1)
+        });
+        lines.extend(
+            one_chain(chain, width)
+                .into_iter()
+                .map(|line| format!("   {line}")),
+        );
+    }
+    if total > MAX_SHOWN {
+        lines.push(format!("  and {} more", total - MAX_SHOWN));
+    }
+    lines
+}
+
+/// One line for each hop of the chain, with the state of each package on the
+/// last hop of its own, in a column `width` wide. A hop is in the package its
+/// text starts with (`c::api::Order.blob`).
+fn one_chain(chain: &ChainRow, width: usize) -> Vec<String> {
+    let package_of = |hop: &str| {
+        chain.packages.iter().position(|p| {
+            hop.strip_prefix(p.package.as_str())
+                .is_some_and(|rest| rest.starts_with("::"))
+        })
+    };
+    let mut lines = vec![];
+    if chain.hops.is_empty() {
+        for package in 0..chain.packages.len() {
+            lines.push(format!("  {}", package_state(chain, package)));
+        }
+    } else {
+        for (index, hop) in chain.hops.iter().enumerate() {
+            let package = package_of(hop);
+            let last_of_package = chain
+                .hops
+                .get(index + 1)
+                .is_none_or(|next| package_of(next) != package);
+            let prefix = if index == 0 { "  " } else { "→ " };
+            lines.push(match package.filter(|_| last_of_package) {
+                Some(package) => {
+                    format!("{prefix}{hop:<width$}   {}", package_state(chain, package))
+                }
+                None => format!("{prefix}{hop}"),
+            });
+        }
+        // A package on the chain that no hop is in.
+        for package in 0..chain.packages.len() {
+            if !chain
+                .hops
+                .iter()
+                .any(|hop| package_of(hop) == Some(package))
+            {
+                lines.push(format!("  {}", package_state(chain, package)));
+            }
+        }
+    }
+    if !chain.packages.iter().any(|p| p.origin) {
+        lines.push(format!("  ends at: {}", cause(chain)));
+    }
+    lines
+}
+
+/// Where a chain ends, in words.
+fn cause(chain: &ChainRow) -> String {
+    let cause = &chain.cause;
+    match (cause.kind.as_str(), &cause.ty, &cause.detail) {
+        (_, _, Some(detail)) => detail.clone(),
+        ("unbounded_depth", Some(ty), None) => {
+            format!("`{ty}` can contain itself, with no depth limit")
+        }
+        (_, Some(ty), None) => format!("`{ty}` has no maximum"),
+        (kind, None, None) => kind.to_string(),
+    }
+}
+
+/// What one package says about a chain.
+fn package_state(chain: &ChainRow, index: usize) -> String {
+    let package = &chain.packages[index];
+    let name = format!("`{}`", package.package);
+    let acks = package
+        .acknowledged_by
+        .iter()
+        .map(|marker| format!("{}: \"{}\"", marker_site(marker), marker.reason))
+        .collect::<Vec<_>>()
+        .join("; ");
+    if package.origin {
+        let head = format!("{name} (origin): {}", cause(chain));
+        return match (package.asked, acks.is_empty()) {
+            (true, true) => format!("{head}; NOT acknowledged"),
+            (true, false) => format!("{head}; acknowledged by {acks}"),
+            (false, true) => head,
+            (false, false) => format!("{head}; {acks}"),
+        };
+    }
+    match (package.asked, acks.is_empty()) {
+        (true, true) => format!("{name}: NOT acknowledged"),
+        (true, false) => format!("{name}: acknowledged by {acks}"),
+        (false, true) => format!("{name}: not asked"),
+        (false, false) => format!("{name}: not asked; marker on {acks}"),
+    }
+}
+
+/// Where a marker sits, in words: `field `data` of `Upload``.
+fn marker_site(marker: &ChainMarker) -> String {
+    let path = &marker.path;
+    match marker.scope.as_str() {
+        "package" => "the package's `unverified`".to_string(),
+        "protocol" => format!("protocol `{path}`"),
+        "function" => format!("function `{path}`"),
+        "argument" => match path.split_once('(') {
+            Some((function, rest)) => {
+                format!("argument `{}` of `{function}`", rest.trim_end_matches(')'))
+            }
+            None => format!("argument `{path}`"),
+        },
+        "field" => match path.rsplit_once('.') {
+            Some((ty, field)) => format!("field `{field}` of `{ty}`"),
+            None => format!("field `{path}`"),
+        },
+        _ => format!("type `{path}`"),
+    }
 }
 
 /// `jsonrpc (method_names = qualified)`.
