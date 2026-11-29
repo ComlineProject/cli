@@ -228,8 +228,12 @@ fn content_that_gives_up_more_needs_it_accepted() {
     let after = config(&project);
     assert!(
         after.contains(
-            "accept_unverified = { Billing = [\"schema_agreement\", \"encoding_agreement\"] \
-             Ledger = [\"schema_agreement\", \"encoding_agreement\"] }"
+            "accept_unverified = {\n            Billing = {\n                \
+             schema_agreement = [[\"@handshake = none\"]]\n                \
+             encoding_agreement = [[\"@handshake = none\"]]\n            }\n            \
+             Ledger = {\n                \
+             schema_agreement = [[\"@handshake = none\"]]\n                \
+             encoding_agreement = [[\"@handshake = none\"]]\n            }\n        }"
         ),
         "{after}"
     );

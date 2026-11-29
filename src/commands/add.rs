@@ -14,7 +14,6 @@ use comline_core::package::config::dependency::{
 use comline_core::package::config::idl::grammar as config_grammar;
 use comline_core::package::deps;
 use comline_core::package::layout::SCHEMAS_DIR;
-use comline_core::schema::ir::unverified::pin::Acceptance;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::{accept, core_err, ensure_project};
@@ -144,18 +143,28 @@ pub fn run(
     if resolved.is_err() {
         let unverified = match dependency.package_dir(work_dir) {
             Some(dir) if dir.join("config.idp").exists() => {
-                accept::unverified_in(&dir).unwrap_or_default()
+                accept::unverified_in(&dir, name).unwrap_or_default()
             }
             _ => vec![],
         };
         if !unverified.is_empty() {
-            if !accept::decide(name, &unverified, accept_unverified, "--accept-unverified")? {
+            let held = Default::default();
+            if !accept::decide(
+                name,
+                &unverified,
+                &held,
+                accept_unverified,
+                "--accept-unverified",
+            )? {
                 ui::note(format!("Not accepted: {name} wasn't added"));
                 return Ok(());
             }
             dependency.accept_unverified = unverified
                 .into_iter()
-                .map(|p| (p.protocol, Acceptance::Set(p.set)))
+                .map(|p| {
+                    let entry = p.entry();
+                    (p.protocol, entry)
+                })
                 .collect();
             resolved = resolve(&dependency);
         }
@@ -328,7 +337,11 @@ const ACCEPT_UNVERIFIED: &str = "accept_unverified";
 fn entry_lines(name: &str, fields: &[(&str, String)], indent: &str, step: &str) -> Vec<String> {
     let mut lines = vec![format!("{indent}{name} = {{")];
     lines.extend(fields.iter().map(|(key, value)| match *key {
-        ACCEPT_UNVERIFIED => format!("{indent}{step}{key} = {value}"),
+        // A pinned entry is a block: its lines are indented from the field's.
+        ACCEPT_UNVERIFIED => format!(
+            "{indent}{step}{key} = {}",
+            value.replace('\n', &format!("\n{indent}{step}"))
+        ),
         _ => format!("{indent}{step}{key} = \"{value}\""),
     }));
     lines.push(format!("{indent}}}"));
