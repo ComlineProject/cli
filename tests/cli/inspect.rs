@@ -178,3 +178,108 @@ fn reports_a_broken_schema() {
         .code(1)
         .stderr(predicate::str::contains("validation failed"));
 }
+
+/// A package with an `id`, as the ones whose chains are told apart by it.
+fn identified(dir: &Path, id: u8, config: &str, schema: &str) {
+    fs::create_dir_all(dir.join("src")).unwrap();
+    let name = dir.file_name().unwrap().to_str().unwrap();
+    fs::write(
+        dir.join("config.idp"),
+        format!("congregation {name}\nid = \"{id:032x}\"\nspecification_version = 1\n{config}"),
+    )
+    .unwrap();
+    fs::write(dir.join("src/api.ids"), schema).unwrap();
+}
+
+/// `a`'s value has no maximum, `b` passes it on and `c`'s `Orders` reaches it.
+fn three(temp: &Path, c: &str) -> std::path::PathBuf {
+    identified(
+        &temp.join("a"),
+        1,
+        ALLOW,
+        "@unverified(bounded_size = \"legacy gateway, sized by the gateway\")\n\
+         type Blob = u8[]\n",
+    );
+    identified(
+        &temp.join("b"),
+        2,
+        &format!("dependencies = {{\n    a = {{ path = \"../a\" }}\n}}\n{ALLOW}"),
+        "use a::api::Blob\n\nstruct Upload {\n    \
+         @unverified(bounded_size = \"uploads pass through whatever a gives us\")\n    \
+         data: Blob\n}\n",
+    );
+    let c_dir = temp.join("c");
+    identified(
+        &c_dir,
+        3,
+        &format!("dependencies = {{\n    b = {{ path = \"../b\" }}\n}}\n{ALLOW}"),
+        c,
+    );
+    c_dir
+}
+
+const ORDERS: &str = "use b::api::Upload\n\nstruct Order {\n    \
+     @unverified(bounded_size = \"orders carry uploads as they are\")\n    \
+     blob: Upload\n}\n\n\
+     protocol Orders {\n    function send(o: Order);\n}\n";
+
+#[test]
+fn a_given_up_guarantee_shows_the_chain_to_its_cause() {
+    let temp = tempfile::tempdir().unwrap();
+    let c = three(temp.path(), ORDERS);
+
+    let out = comline_cmd()
+        .current_dir(&c)
+        .args(["--plain", "inspect"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let out = String::from_utf8(out).unwrap();
+    // The wording of the note of a diagnostic about the same chain, under the
+    // guarantee it is about.
+    let chain = [
+        "      through 1 chain, from `Orders.send(o)`:",
+        "          c::api::Order.blob    `c`: acknowledged by field `blob` of `Order`: \"orders carry uploads as they are\"",
+        "        → b::api::Upload.data   `b`: not asked; marker on field `data` of `Upload`: \"uploads pass through whatever a gives us\"",
+        "        → a::api::Blob          `a` (origin): `u8[]` has no maximum; type `Blob`: \"legacy gateway, sized by the gateway\"",
+        "",
+    ]
+    .join("\n");
+    assert!(out.contains(&chain), "{out}");
+    assert!(
+        out.contains("  bounded size           given up\n"),
+        "the chain is under the guarantee it is about: {out}"
+    );
+    // Only the guarantee that is given up has one.
+    assert_eq!(out.matches("through 1 chain").count(), 1, "{out}");
+}
+
+#[test]
+fn json_carries_the_chains_of_a_given_up_guarantee() {
+    let temp = tempfile::tempdir().unwrap();
+    let c = three(temp.path(), ORDERS);
+
+    let out = comline_cmd()
+        .current_dir(&c)
+        .args(["inspect", "--json"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let rows = json["protocols"][0]["guarantees"].as_array().unwrap();
+    let row = rows
+        .iter()
+        .find(|row| row["guarantee"] == "bounded_size")
+        .unwrap();
+    assert_eq!(row["chains"][0]["hops"][2], "a::api::Blob");
+    assert_eq!(row["chains"][0]["cause"]["type"], "u8[]");
+    let held = rows
+        .iter()
+        .find(|row| row["guarantee"] == "schema_agreement")
+        .unwrap();
+    assert!(held.get("chains").is_none(), "{held}");
+}
