@@ -21,7 +21,7 @@
 use std::collections::BTreeMap;
 
 use comline_codegen::features::{self, Options};
-use comline_codegen::protocol::EncodingMapping;
+use comline_codegen::protocol::{EncodingMapping, Packages, Provenance};
 use comline_codegen::versions::LangVersion;
 use comline_codegen::{Registry, Resolved, Unresolved};
 use comline_core::diagnostics::{Diagnostic, DiagnosticCode};
@@ -181,7 +181,7 @@ pub fn check_declared(context: &ProjectContext, registry: &Registry) -> eyre::Re
         .filter_map(|sc| {
             let sc = sc.borrow();
             let units = sc.frozen_schema.borrow().clone()?;
-            Some((sc.namespace.join("/"), units))
+            Some((sc.namespace_joined(), units))
         })
         .collect();
 
@@ -247,20 +247,25 @@ pub fn check_declared(context: &ProjectContext, registry: &Registry) -> eyre::Re
         }
     }
 
-    // The names the package gives its dependencies, the way `comline
-    // generation` fills `GenerateRequest::dependencies`: a dependency's
-    // protocols aren't on the package's connection.
-    let dependencies: Vec<String> = context
-        .dependency_configs
+    // Which package each schema came from, the way `comline generation`
+    // fills `GenerateRequest::provenance`: a dependency's protocols aren't on
+    // the package's connection.
+    let provenance: BTreeMap<String, Provenance> = context
+        .schema_contexts
         .iter()
-        .map(|(name, _)| name.clone())
+        .map(|sc| {
+            let sc = sc.borrow();
+            (sc.namespace_joined(), sc.provenance.clone().into())
+        })
         .collect();
 
     // JSON-RPC protocols on one connection whose bare method names a side
     // couldn't tell apart: no generator can emit them.
-    for clash in
-        comline_codegen::checks::method_name_clashes_among(&schemas, &dependencies, &framings)
-    {
+    for clash in comline_codegen::checks::method_name_clashes_among(
+        &schemas,
+        Packages::of(&[], &provenance),
+        &framings,
+    ) {
         problems.push(format!("every target: {}", clash.message));
     }
 

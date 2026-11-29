@@ -137,6 +137,21 @@ pub fn load_stored_configs(store: &ObjectStore, commit: &Commit) -> Result<Store
         .map_err(|e| miette::miette!("failed to read the package's configs: {e:#}"))
 }
 
+/// Where `commit`'s schemas came from. The stored format records no
+/// provenance of its own, so it is worked out from the `dep_<name>` entries
+/// of the commit's tree, as core does for everything that reads a version.
+pub fn load_provenance(
+    store: &ObjectStore,
+    commit: &Commit,
+) -> Result<comline_core::compat::StoredProvenance> {
+    let root_bytes = store
+        .read(&commit.tree)
+        .map_err(|e| miette::miette!("failed to read root tree: {e:#}"))?;
+    let root =
+        Tree::from_bytes(&root_bytes).map_err(|e| miette::miette!("corrupt root tree: {e:#}"))?;
+    Ok(comline_core::compat::StoredProvenance::of([&root]))
+}
+
 /// Load every local schema's frozen units from a commit's root tree, in tree
 /// order. Vendored dependencies (`dep_<name>` trees) aren't this package's
 /// schemas and are skipped.
