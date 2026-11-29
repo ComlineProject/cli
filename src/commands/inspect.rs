@@ -226,7 +226,9 @@ pub fn render(p: &ProtocolSummary, plain: bool) -> String {
             out += &format!("      because {cause}\n");
         }
         for line in row.chains.as_deref().map(chain_lines).unwrap_or_default() {
-            out += &format!("      {line}\n");
+            for line in wrap(&line, WIDTH - INDENT.len()) {
+                out += &format!("{INDENT}{line}\n");
+            }
         }
         match &row.acceptance {
             Acceptance::NotNeeded => {}
@@ -243,6 +245,40 @@ pub fn render(p: &ProtocolSummary, plain: bool) -> String {
         }
     }
     out
+}
+
+/// Where a guarantee's own lines (`because`, `accepted by`, its chains) start.
+const INDENT: &str = "      ";
+/// The columns a line fits.
+const WIDTH: usize = 80;
+
+/// `line` broken at its spaces to fit `width` columns, the lines after the
+/// first hanging four columns in from where it starts (past its spaces and
+/// arrows), so a long reason goes on under the line it belongs to.
+fn wrap(line: &str, width: usize) -> Vec<String> {
+    let lead = line.chars().take_while(|c| matches!(c, ' ' | '→')).count();
+    let split = line
+        .char_indices()
+        .nth(lead)
+        .map_or(line.len(), |(at, _)| at);
+    let (start, rest) = line.split_at(split);
+    let hang = " ".repeat(lead + 4);
+    let mut lines = vec![];
+    let mut current = start.to_string();
+    let mut first = true;
+    for word in rest.split(' ') {
+        if first {
+            current.push_str(word);
+            first = false;
+        } else if current.chars().count() + 1 + word.chars().count() <= width {
+            current.push(' ');
+            current.push_str(word);
+        } else {
+            lines.push(std::mem::replace(&mut current, format!("{hang}{word}")));
+        }
+    }
+    lines.push(current);
+    lines
 }
 
 /// The chains behind a given-up guarantee, one line each, worded as core

@@ -68,9 +68,17 @@ protocol api::Legacy (shop)
 
   schema agreement       given up
       because handshake `none`
+      through 1 chain:
+          `shop`: acknowledged by protocol `Legacy`: \"the 2009 gateway can't run
+              a handshake\"
+          ends at: the protocol's `@handshake = \"none\"`
       acceptance: up to each consumer's config.idp
   encoding agreement     given up
       because handshake `none`
+      through 1 chain:
+          `shop`: acknowledged by protocol `Legacy`: \"the 2009 gateway can't run
+              a handshake\"
+          ends at: the protocol's `@handshake = \"none\"`
       acceptance: up to each consumer's config.idp
   encoding conformance   held
   version honesty        held
@@ -145,7 +153,9 @@ fn a_dependencys_protocol_shows_who_accepted_it() {
             "handshake  none                     from config.idp `handshake`",
         ))
         .stdout(predicate::str::contains(
-            "      because handshake `none`\n      accepted by app\n",
+            "      because handshake `none`\n      through 1 chain:\n          \
+             `billing`: acknowledged by protocol `Billing`: \"checked out of band\"\n          \
+             ends at: the package setting `handshake = \"none\"`\n      accepted by app\n",
         ));
 }
 
@@ -239,15 +249,21 @@ fn a_given_up_guarantee_shows_the_chain_to_its_cause() {
     let out = String::from_utf8(out).unwrap();
     // The wording of the note of a diagnostic about the same chain, under the
     // guarantee it is about.
+    // Core's note of the chain, broken to fit 80 columns: a line that is too
+    // long hangs four columns in from where it starts.
     let chain = [
         "      through 1 chain, from `Orders.send(o)`:",
-        "          c::api::Order.blob    `c`: acknowledged by field `blob` of `Order`: \"orders carry uploads as they are\"",
-        "        → b::api::Upload.data   `b`: not asked; marker on field `data` of `Upload`: \"uploads pass through whatever a gives us\"",
-        "        → a::api::Blob          `a` (origin): `u8[]` has no maximum; type `Blob`: \"legacy gateway, sized by the gateway\"",
+        "          c::api::Order.blob    `c`: acknowledged by field `blob` of `Order`:",
+        "              \"orders carry uploads as they are\"",
+        "        → b::api::Upload.data   `b`: not asked; marker on field `data` of",
+        "              `Upload`: \"uploads pass through whatever a gives us\"",
+        "        → a::api::Blob          `a` (origin): `u8[]` has no maximum; type",
+        "              `Blob`: \"legacy gateway, sized by the gateway\"",
         "",
     ]
     .join("\n");
     assert!(out.contains(&chain), "{out}");
+    assert!(out.lines().all(|l| l.chars().count() <= 80), "{out}");
     assert!(
         out.contains("  bounded size           given up\n"),
         "the chain is under the guarantee it is about: {out}"
