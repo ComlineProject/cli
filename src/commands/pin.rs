@@ -12,7 +12,6 @@ use comline_core::package::config::dependency::{
     DependencyConfig, DependencySource, DEPS_CACHE_DIR,
 };
 use comline_core::package::deps;
-use comline_core::schema::ir::unverified::pin::Acceptance;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::accept::{self, entry, with_acceptance, with_line};
@@ -92,23 +91,28 @@ pub fn run(work_dir: &Path, name: &str, to: Option<Move>, accept_unverified: boo
     if resolved.is_err() {
         let mut wanted = match dependency.package_dir(work_dir) {
             Some(dir) if dir.join("config.idp").exists() => {
-                accept::unverified_in(&dir).unwrap_or_default()
+                accept::unverified_in(&dir, name).unwrap_or_default()
             }
             _ => vec![],
         };
-        wanted.retain(|p| !accept::already_accepted(&dependency.accept_unverified, p));
+        // What the entry already satisfies stays as written, a set included.
+        wanted.retain(|p| !accept::satisfied(&dependency.accept_unverified, p));
         if !wanted.is_empty() {
-            accept::keep_pinned(&dependency.accept_unverified, &wanted)?;
-            if !accept::decide(name, &wanted, accept_unverified, "--accept-unverified")? {
+            if !accept::decide(
+                name,
+                &wanted,
+                &dependency.accept_unverified,
+                accept_unverified,
+                "--accept-unverified",
+            )? {
                 ui::note(format!(
                     "Not accepted: {name} wasn't pinned, config.idp is unchanged"
                 ));
                 return Ok(());
             }
             for p in wanted {
-                dependency
-                    .accept_unverified
-                    .insert(p.protocol, Acceptance::Set(p.set));
+                let entry = p.entry();
+                dependency.accept_unverified.insert(p.protocol, entry);
             }
             resolved = resolve(&dependency);
         }

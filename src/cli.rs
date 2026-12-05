@@ -583,13 +583,17 @@ Examples:
     #[command(long_about = "\
 A protocol marked `@unverified` gives up guarantees Comline otherwise gives its \
 peers (a `none` handshake gives up schema and encoding agreement), and a \
-package depending on it has to accept that in its own `config.idp`, for exactly \
-what's given up. This shows what each protocol gives up and why, then writes \
-`accept_unverified` into the dependency's entry. The rest of `config.idp` is \
-left as written.
+package depending on it has to accept that in its own `config.idp`. What is \
+written is pinned to the chain to each cause: this shows what each protocol \
+gives up, why and through which chains, then writes `accept_unverified` into \
+the dependency's entry, a block like \
+`Billing = { bounded_size = [[billing::api::Order.blob]] }`. The rest of \
+`config.idp` is left as written, other protocols' entries included.
 
-Run it again when a dependency's update gives up more: the build stops until \
-the new set is accepted.
+Run it again when a dependency's update gives up through a new cause, even of \
+a guarantee already accepted: the build stops until the new chain is accepted, \
+and it is shown first, marked new. A protocol accepted in the older form, a \
+list of guarantees, is rewritten as pins when it is named here.
 
 Requires confirmation: on a terminal you are asked; otherwise pass `--yes`.
 
