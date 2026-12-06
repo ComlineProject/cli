@@ -110,6 +110,45 @@ Examples:
         dry_run: bool,
     },
 
+    /// Format schemas and package configs
+    #[command(long_about = "\
+Format `.ids` schemas and `.idp` package configs in place: the project's \
+`config.idp` and every schema below it, or the files and directories given. \
+Hidden directories (`.comline/`, `.git/`), `target/` and `node_modules/` are \
+skipped.
+
+Each file is formatted with the nearest `format.idf` or `comline-format.kdl` \
+above it, or the defaults without one. A file is written only when the result \
+keeps its tokens and comments and formatting it again changes nothing; one \
+that doesn't parse is reported and left alone.
+
+`--check` writes nothing and fails (exit 1) when a file isn't formatted, for \
+CI. `--print-config` shows the configuration and where each value comes from; \
+`--explain` shows each place a rule or option of it gave way, and why.
+
+Examples:
+  comline fmt
+  comline fmt --check
+  comline fmt src/api.ids
+  comline fmt --print-config")]
+    Fmt {
+        /// Files or directories to format (default: the whole project)
+        #[arg(value_name = "PATH")]
+        paths: Vec<std::path::PathBuf>,
+
+        /// Write nothing; fail if a file isn't formatted
+        #[arg(long, conflicts_with_all = ["print_config", "explain"])]
+        check: bool,
+
+        /// Show the configuration and where each value comes from
+        #[arg(long, conflicts_with = "explain")]
+        print_config: bool,
+
+        /// Show where a rule or option of the configuration gave way, and why
+        #[arg(long)]
+        explain: bool,
+    },
+
     /// Show what each protocol speaks on the wire and which guarantees it keeps
     #[command(long_about = "\
 For each protocol, the format, framing and handshake it resolves to, their \

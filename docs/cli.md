@@ -307,6 +307,44 @@ comline --path ./services/users check
 Exit `0` if valid, `1` if a schema or the config is invalid, `2` if the directory
 is not a Comline project.
 
+### `comline fmt`
+
+```
+comline fmt [PATH...] [--check | --print-config | --explain]
+```
+
+Format schemas (`.ids`) and package configs (`.idp`) in place with
+[comline-formatter](https://github.com/ComlineProject/formatter), the same
+formatter the language server runs. Without paths it formats the project:
+`config.idp` and every schema below it, skipping hidden directories
+(`.comline/`, `.git/`), `target/` and `node_modules/`. With paths, those files
+and the schemas under those directories, inside a project or not.
+
+Each file is formatted with the nearest `format.idf` or `comline-format.kdl`
+above it (indentation, width, presets such as `fields = aligned`, and spacing
+rules on named parts of the grammar), or the defaults without one. A file is
+written only when its formatted text keeps its tokens and comments and
+formatting it again changes nothing; a file that doesn't parse is reported and
+left alone, and the rest are still formatted.
+
+| Flag | |
+|---|---|
+| `--check` | Write nothing; list the files that aren't formatted and exit `1` if there are any. For CI. |
+| `--print-config` | Show the configuration for the project (or the first path) and where each value comes from. |
+| `--explain` | Show each place a rule or option of the configuration gave way, and why. |
+
+```bash
+comline fmt
+comline fmt --check
+comline fmt src/api.ids
+comline fmt --print-config
+```
+
+Exit `0` once formatted (or, with `--check`, when everything is), `1` if a file
+isn't formatted (`--check`), doesn't parse, or two of the configuration's rules
+disagree about it, `2` if there are no paths and the directory is not a Comline
+project.
+
 ### `comline inspect`
 
 ```
@@ -984,5 +1022,8 @@ version, so it is safe to run on every save or in a hook.
 ```sh
 # .git/hooks/pre-commit
 #!/bin/sh
-exec comline check --quiet
+comline fmt --check --quiet && exec comline check --quiet
 ```
+
+`comline fmt --check` writes nothing either; the language server formats with
+the same formatter and configuration.

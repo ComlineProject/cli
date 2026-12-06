@@ -35,6 +35,7 @@ comline generation         # write generated code for each configured target
 | `comline deps list [--json]` | List the declared dependencies: source, pin and what's accepted. Reads only `config.idp`; nothing is fetched or written. |
 | `comline deps remove <name> [--dry-run]` | Remove a dependency from `config.idp`; refused, listing each use, while a schema still imports it. |
 | `comline check` | Parse, resolve and validate every schema. No `.comline/` writes (beyond fetching git dependencies), no version bump — safe for editors, hooks and CI. |
+| `comline fmt [PATH...] [--check] [--print-config] [--explain]` | Format `.ids` schemas and `.idp` configs in place (the whole project by default), with the nearest `format.idf` or `comline-format.kdl` above each file. `--check` writes nothing and exits `1` if a file isn't formatted. |
 | `comline build [--release] [--watch]` | Compile, validate, and freeze a new immutable version into `.comline/`. Prints the changelog and the version bump. |
 | `comline generation [--target <lang>] [--out <dir>] [--layout <tpl>] [--mode <m>] [--watch]` | Validate (no freeze), then write generated code. Output location/layout come from `comline.toml` `[generate]`; targets from there or `config.idp`. `gen` is short for `generation`. |
 | `comline diff <old> <new>` | Show the schema changes between two built versions. Each argument is a version (`0.2.0`), a commit hash, or `HEAD` (the default for `<new>`). |

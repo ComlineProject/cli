@@ -14,6 +14,7 @@ mod clean;
 mod conformance;
 mod diff;
 mod doc;
+mod fmt;
 mod end_to_end;
 mod external;
 mod generation;

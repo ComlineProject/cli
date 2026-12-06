@@ -11,6 +11,7 @@ pub mod conformance;
 pub mod diff;
 pub mod doc;
 pub mod fix;
+pub mod fmt;
 pub mod generation;
 pub mod inspect;
 pub mod list;

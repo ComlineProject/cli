@@ -482,6 +482,7 @@ dependencies = [
  "comline-core",
  "comline-doc-html",
  "comline-doc-markdown",
+ "comline-formatter",
  "comline-runtime-conformance",
  "expectrl",
  "eyre",
@@ -603,6 +604,17 @@ dependencies = [
  "eyre",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "comline-formatter"
+version = "0.1.0"
+source = "git+https://github.com/ComlineProject/formatter?rev=ab5bc34f6395ec9cd17b8cfbce2ee1be21ec5999#ab5bc34f6395ec9cd17b8cfbce2ee1be21ec5999"
+dependencies = [
+ "comline-core",
+ "kdl",
+ "rust-sitter",
+ "unicode-width 0.2.2",
 ]
 
 [[package]]
@@ -1521,6 +1533,17 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "kdl"
+version = "6.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "082ddf81b2acd76fe04412655d17befedfff1837db772f8e74c38050d25ed670"
+dependencies = [
+ "miette",
+ "num-traits",
+ "winnow 0.7.15",
 ]
 
 [[package]]
