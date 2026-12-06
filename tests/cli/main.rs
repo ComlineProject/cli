@@ -16,6 +16,7 @@ mod diff;
 mod doc;
 mod end_to_end;
 mod external;
+mod fmt;
 mod generation;
 mod global;
 mod inspect;

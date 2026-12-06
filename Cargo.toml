@@ -48,6 +48,10 @@ eyre = "0.6.8"
 # `comline-core`'s wasm32 consumers (the playground editor, the language
 # server); the CLI is the one consumer that actually runs `comline build`.
 comline-core = { git = "https://github.com/ComlineProject/core", rev = "76c34d8cd1fef91750bc9dbec9ecfb54b8a29d39", features = ["deps"] }
+# `comline fmt`, and the same formatter the language server runs. Pinned to
+# a commit on the same `comline-core` rev as above, so there's one core and
+# the compiler's own grammar.
+comline-formatter = { git = "https://github.com/ComlineProject/formatter", rev = "ab5bc34f6395ec9cd17b8cfbce2ee1be21ec5999" }
 # All three pinned to revs that agree on one `comline-codegen`, and bumped
 # together: comline-rust and comline-typescript's codegen crates consume
 # `comline-codegen`'s types, so the rev below must be byte-identical to the
