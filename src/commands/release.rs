@@ -13,6 +13,7 @@ use std::path::Path;
 use comline_core::package::build::{self, ReleaseRequest, VersionBump};
 use comline_core::package::config::ir::context::ProjectContext;
 use comline_core::schema::ir::frozen::unit::FrozenUnit;
+use comline_core::schema::ir::frozen::unit_items;
 use comline_core::schema::ir::unverified;
 use miette::{IntoDiagnostic, Result};
 
@@ -163,9 +164,9 @@ fn explain_stable(context: &ProjectContext, last_release: Option<&str>) {
         };
         for unit in units {
             let (name, parameters) = match unit {
-                FrozenUnit::Protocol {
+                FrozenUnit::Protocol(unit_items::Protocol {
                     name, parameters, ..
-                } => {
+                }) => {
                     protocols.push(format!(
                         "{name} (handshake `{}`)",
                         unverified::handshake(parameters)
@@ -176,15 +177,15 @@ fn explain_stable(context: &ProjectContext, last_release: Option<&str>) {
                     }
                     (name, parameters)
                 }
-                FrozenUnit::Struct {
+                FrozenUnit::Struct(unit_items::Struct {
                     name, parameters, ..
-                }
-                | FrozenUnit::Error {
+                })
+                | FrozenUnit::Error(unit_items::Error {
                     name, parameters, ..
-                }
-                | FrozenUnit::TypeAlias {
+                })
+                | FrozenUnit::TypeAlias(unit_items::TypeAlias {
                     name, parameters, ..
-                } => (name, parameters),
+                }) => (name, parameters),
                 _ => continue,
             };
             if parameters.iter().any(|p| matches!(p, FrozenUnit::Deprecated(d) if !matches!(d, comline_core::schema::ir::frozen::unit::DeprecatedValue::False))) {
