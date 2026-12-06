@@ -137,9 +137,12 @@ fn run(cli: Cli) -> Result<()> {
         }
         Commands::Check => commands::check::run(&work_dir),
         Commands::Fix { edition, dry_run } => commands::fix::run(&work_dir, edition, dry_run),
-        Commands::Fmt { paths, check, print_config, explain } => {
-            commands::fmt::run(&work_dir, &paths, check, print_config, explain)
-        }
+        Commands::Fmt {
+            paths,
+            check,
+            print_config,
+            explain,
+        } => commands::fmt::run(&work_dir, &paths, check, print_config, explain),
         Commands::Inspect { json } => commands::inspect::run(&work_dir, json),
         Commands::Doc {
             out,

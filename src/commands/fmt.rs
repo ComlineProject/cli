@@ -21,16 +21,31 @@ use crate::ui;
 /// Directories never searched for files to format.
 const SKIPPED: &[&str] = &["target", "node_modules"];
 
-pub fn run(work_dir: &Path, paths: &[PathBuf], check: bool, print_config: bool, explain: bool) -> Result<()> {
+pub fn run(
+    work_dir: &Path,
+    paths: &[PathBuf],
+    check: bool,
+    print_config: bool,
+    explain: bool,
+) -> Result<()> {
     let paths: Vec<PathBuf> = paths
         .iter()
-        .map(|p| if p.is_absolute() { p.clone() } else { work_dir.join(p) })
+        .map(|p| {
+            if p.is_absolute() {
+                p.clone()
+            } else {
+                work_dir.join(p)
+            }
+        })
         .collect();
 
     if print_config {
         let dir = match paths.first() {
             Some(p) if p.is_dir() => p.clone(),
-            Some(p) => p.parent().map(Path::to_path_buf).unwrap_or_else(|| work_dir.to_path_buf()),
+            Some(p) => p
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| work_dir.to_path_buf()),
             None => work_dir.to_path_buf(),
         };
         return show_config(work_dir, &dir);
@@ -49,7 +64,10 @@ pub fn run(work_dir: &Path, paths: &[PathBuf], check: bool, print_config: bool, 
             } else if Language::from_path(path).is_some() {
                 files.push(path.clone());
             } else if path.exists() {
-                miette::bail!("`{}` isn't a .ids or .idp file", ui::shown_path(work_dir, path));
+                miette::bail!(
+                    "`{}` isn't a .ids or .idp file",
+                    ui::shown_path(work_dir, path)
+                );
             } else {
                 miette::bail!("`{}` doesn't exist", ui::shown_path(work_dir, path));
             }
@@ -84,7 +102,9 @@ pub fn run(work_dir: &Path, paths: &[PathBuf], check: bool, print_config: bool, 
             }
         };
         let settings = config.settings();
-        let source = std::fs::read_to_string(file).into_diagnostic().wrap_err_with(|| format!("reading {shown}"))?;
+        let source = std::fs::read_to_string(file)
+            .into_diagnostic()
+            .wrap_err_with(|| format!("reading {shown}"))?;
 
         if explain {
             match comline_formatter::explain(&source, language, &settings) {
@@ -103,7 +123,9 @@ pub fn run(work_dir: &Path, paths: &[PathBuf], check: bool, print_config: bool, 
             Ok(formatted) if formatted == source => {}
             Ok(formatted) => {
                 if !check {
-                    std::fs::write(file, formatted).into_diagnostic().wrap_err_with(|| format!("writing {shown}"))?;
+                    std::fs::write(file, formatted)
+                        .into_diagnostic()
+                        .wrap_err_with(|| format!("writing {shown}"))?;
                 }
                 changed.push(file.clone());
             }
@@ -122,7 +144,11 @@ pub fn run(work_dir: &Path, paths: &[PathBuf], check: bool, print_config: bool, 
             ui::group("Not formatted");
             ui::tree(work_dir, &changed);
             ui::help("run `comline fmt` to format them");
-            miette::bail!("{} of {} file(s) aren't formatted", changed.len(), files.len());
+            miette::bail!(
+                "{} of {} file(s) aren't formatted",
+                changed.len(),
+                files.len()
+            );
         }
     } else if !changed.is_empty() {
         ui::group("Formatted");
@@ -132,7 +158,11 @@ pub fn run(work_dir: &Path, paths: &[PathBuf], check: bool, print_config: bool, 
     if check {
         ui::success(format!("{} file(s) formatted", files.len()));
     } else {
-        ui::success(format!("{} of {} file(s) changed", changed.len(), files.len()));
+        ui::success(format!(
+            "{} of {} file(s) changed",
+            changed.len(),
+            files.len()
+        ));
     }
     Ok(())
 }
@@ -141,7 +171,10 @@ fn finish(failed: &[String], total: usize) -> Result<()> {
     if failed.is_empty() {
         Ok(())
     } else {
-        Err(miette::miette!("{} of {total} file(s) couldn't be formatted", failed.len()))
+        Err(miette::miette!(
+            "{} of {total} file(s) couldn't be formatted",
+            failed.len()
+        ))
     }
 }
 
@@ -173,7 +206,10 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
         .collect();
     entries.sort();
     for path in entries {
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         if path.is_dir() {
             if !name.starts_with('.') && !SKIPPED.contains(&name.as_str()) {
                 collect(&path, files)?;
