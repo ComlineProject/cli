@@ -153,8 +153,8 @@ Examples:
     #[command(long_about = "\
 For each protocol, the format, envelope and handshake it resolves to, their \
 parameters, and where each came from: the protocol's own `@envelope` or \
-`@handshake`, the package's `wire.envelope` or `wire.handshake` in `config.idp`, or core's \
-default. Then every guarantee (schema agreement, wire agreement, wire \
+`@handshake`, the package's `wire.envelope` or `wire.handshake` in \
+`config.idp`, or core's default. Then every guarantee (schema agreement, wire agreement, wire \
 conformance, version honesty), held or given up, with the cause, the \
 `@unverified` reason, and whether it has been accepted. A dependency's \
 protocol is accepted by this package's `accept_unverified`; who accepts this \
@@ -449,8 +449,8 @@ Examples:
     #[command(long_about = "\
 Run an implementation of the package's wire profiles against the vectors they \
 ship, the way the official runtimes are proven against the official corpus. \
-Each wire profile declared under `declares` in config.idp ships its vectors \
-beside its profile: `profiles/lines.json` has `profiles/lines.vectors.json`, \
+Each wire profile declared under `wire.declares` in config.idp ships its \
+vectors beside its profile: `profiles/lines.json` has `profiles/lines.vectors.json`, \
 in the conformance corpus's case format.
 
 The implementation is a process speaking the conformance ops protocol (as \

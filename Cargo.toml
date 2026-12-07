@@ -51,7 +51,7 @@ comline-core = { git = "https://github.com/ComlineProject/core", rev = "bce5f3af
 # `comline fmt`, and the same formatter the language server runs. Pinned to
 # a commit on the same `comline-core` rev as above, so there's one core and
 # the compiler's own grammar.
-comline-formatter = { git = "https://github.com/ComlineProject/formatter", rev = "7e03d89746e2f0d5c359ab5c0d1fbba705f0ebd0" }
+comline-formatter = { git = "https://github.com/ComlineProject/formatter", rev = "64a030f76465b91bc3db0ddddc58f1316d778f93" }
 # All three pinned to revs that agree on one `comline-codegen`, and bumped
 # together: comline-rust and comline-typescript's codegen crates consume
 # `comline-codegen`'s types, so the rev below must be byte-identical to the

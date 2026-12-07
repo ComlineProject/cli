@@ -55,8 +55,8 @@ protocol api::Orders (shop)
   handshake  comline.handshake@1      core's default
 
   schema agreement       held
-  wire agreement     held
-  wire conformance   held
+  wire agreement         held
+  wire conformance       held
   version honesty        held
   bounded size           held
 
@@ -73,14 +73,14 @@ protocol api::Legacy (shop)
               a handshake\"
           ends at: the protocol's `@handshake = \"none\"`
       acceptance: up to each consumer's config.idp
-  wire agreement     given up
+  wire agreement         given up
       because handshake `none`
       through 1 chain:
           `shop`: acknowledged by protocol `Legacy`: \"the 2009 gateway can't run
               a handshake\"
           ends at: the protocol's `@handshake = \"none\"`
       acceptance: up to each consumer's config.idp
-  wire conformance   held
+  wire conformance       held
   version honesty        held
   bounded size           held
 ";
@@ -133,7 +133,7 @@ fn a_dependencys_protocol_shows_who_accepted_it() {
     let temp = tempfile::tempdir().unwrap();
     package(
         &temp.path().join("billing"),
-        &format!("handshake = \"none\"\n{ALLOW}"),
+        &format!("wire = {{ handshake = \"none\" }}\n{ALLOW}"),
         "@unverified = \"checked out of band\"\nprotocol Billing {\n    function charge();\n}\n",
     );
     let app = temp.path().join("app");
@@ -153,12 +153,12 @@ fn a_dependencys_protocol_shows_who_accepted_it() {
             "protocol billing::api::Billing (dependency billing)",
         ))
         .stdout(predicate::str::contains(
-            "handshake  none                     from config.idp `handshake`",
+            "handshake  none                     from config.idp `wire.handshake`",
         ))
         .stdout(predicate::str::contains(
             "      because handshake `none`\n      through 1 chain:\n          \
              `billing`: acknowledged by protocol `Billing`: \"checked out of band\"\n          \
-             ends at: the package setting `handshake = \"none\"`\n      accepted by app\n",
+             ends at: the package setting `wire.handshake = \"none\"`\n      accepted by app\n",
         ));
 }
 
