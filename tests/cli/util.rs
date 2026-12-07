@@ -32,10 +32,10 @@ pub fn add_to_config(project: &Path, line: &str) {
 }
 
 /// The fixture with a protocol that is on no connection (lockstep on the
-/// `datagram` framing), so the package has no `serve` and generating says why.
+/// `comline.call@1` envelope), so the package has no `serve` and generating says why.
 pub fn lockstep_project(temp: &Path) -> PathBuf {
     let project = fixture_project(temp);
-    add_to_config(&project, "wire = { framing = \"datagram\" }");
+    add_to_config(&project, "wire = { envelope = \"comline.call@1\" }");
     fs::write(
         project.join("src/link.ids"),
         "protocol Link {\n    function send(n: u32) -> u32;\n}\n",

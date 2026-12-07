@@ -204,10 +204,10 @@ fn rejects_an_unconfigured_target() {
 // -------- lib mode --------
 
 #[test]
-fn config_idp_wire_framing_reaches_the_rust_generator() {
+fn config_idp_wire_envelope_reaches_the_rust_generator() {
     let temp = tempfile::tempdir().unwrap();
     let project = copy_fixture("chat_project", temp.path());
-    add_to_config(&project, "wire = { framing = \"jsonrpc\" }");
+    add_to_config(&project, "wire = { envelope = \"jsonrpc@1\" }");
 
     comline_cmd()
         .current_dir(&project)
@@ -215,14 +215,14 @@ fn config_idp_wire_framing_reaches_the_rust_generator() {
         .assert()
         .success();
 
-    // `protocol Chat` has no `@framing` of its own, so it picks up the
-    // package's: the JSON-RPC stack, not the datagram one.
+    // `protocol Chat` has no `@envelope` of its own, so it picks up the
+    // package's: the JSON-RPC stack, not the call one.
     let chat = fs::read_to_string(project.join("generated/rust/chat.rs")).unwrap();
     assert!(
-        chat.contains("comline_runtime::framing::JsonRpcFraming"),
+        chat.contains("comline_runtime::envelope::JsonRpcEnvelope"),
         "{chat}"
     );
-    assert!(chat.contains("Client::connect_with_framing"), "{chat}");
+    assert!(chat.contains("Client::connect_with_envelope"), "{chat}");
 }
 
 #[test]
@@ -267,7 +267,7 @@ fn without_a_wire_key_a_protocol_is_on_a_packed_connection() {
         chat.contains("pub struct ChatDispatcher<S>(pub S);"),
         "{chat}"
     );
-    assert!(!chat.contains("JsonRpcFraming"), "{chat}");
+    assert!(!chat.contains("JsonRpcEnvelope"), "{chat}");
     // The package's `Services` and `serve`, beside the schemas.
     let connection = fs::read_to_string(project.join("generated/rust/connection.rs")).unwrap();
     assert!(
@@ -277,22 +277,22 @@ fn without_a_wire_key_a_protocol_is_on_a_packed_connection() {
     assert!(connection.contains("pub struct Services<"), "{connection}");
 }
 
-/// Two protocols on connections of different framings can't share one, so
+/// Two protocols on connections of different envelopes can't share one, so
 /// the package `serve` is left out, and generate says why.
 #[test]
-fn protocols_on_different_framings_get_no_package_serve() {
+fn protocols_on_different_envelopes_get_no_package_serve() {
     let temp = tempfile::tempdir().unwrap();
     let project = fixture_project(temp.path());
     let config = fs::read_to_string(project.join("config.idp")).unwrap();
     fs::write(
         project.join("config.idp"),
-        with_setting(&config, "annotations = { framing = { allowed = true } }"),
+        with_setting(&config, "annotations = { envelope = { allowed = true } }"),
     )
     .unwrap();
     fs::write(
         project.join("src/link.ids"),
         "protocol Link {\n    function send(n: u32) -> u32;\n}\n\n\
-         @provider = Client\n@framing = \"jsonrpc\"\nprotocol Push {\n    function ping();\n}\n",
+         @provider = Client\n@envelope = \"jsonrpc\"\nprotocol Push {\n    function ping();\n}\n",
     )
     .unwrap();
 
@@ -303,12 +303,12 @@ fn protocols_on_different_framings_get_no_package_serve() {
         .success()
         .stderr(predicate::str::contains("no package `serve` / `connect`"))
         .stderr(predicate::str::contains(
-            "`link::Link` is on a `datagram@3` connection",
+            "`link::Link` is on a `comline.call@3` connection",
         ));
     assert!(!project.join("generated/rust/connection.rs").exists());
 }
 
-/// Protocols that are all server-provided on `datagram@1` are on no
+/// Protocols that are all server-provided on `comline.call@1` are on no
 /// connection, so there is no package `serve`; generate says why, rather than
 /// leaving it looking forgotten.
 #[test]
@@ -324,9 +324,9 @@ fn protocols_on_no_connection_say_why_there_is_no_package_serve() {
         .stderr(predicate::str::contains(
             "no package `Services` / `serve` / `connect`",
         ))
-        // The framing's title in the catalog, and why it's lockstep.
+        // The envelope's title in the catalog, and why it's lockstep.
         .stderr(predicate::str::contains(
-            "every protocol is server-provided on datagram@1 (its frames go one way",
+            "every protocol is server-provided on comline.call@1 (its frames go one way",
         ))
         .stderr(predicate::str::contains(
             "(https://comlineproject.github.io/docs/languages/rust/connections/#when-theyre-generated)",
@@ -336,7 +336,7 @@ fn protocols_on_no_connection_say_why_there_is_no_package_serve() {
 
 /// JSON-RPC's frames go both ways but don't name the protocol, so with no
 /// protocol client-provided it's lockstep too: the note names its title and
-/// that reason, not the framing's spelling in the schema.
+/// that reason, not the envelope's spelling in the schema.
 #[test]
 fn the_no_connection_note_gives_json_rpc_its_title_and_reason() {
     let temp = tempfile::tempdir().unwrap();
@@ -346,7 +346,7 @@ fn the_no_connection_note_gives_json_rpc_its_title_and_reason() {
         "protocol Link {\n    function send(n: u32) -> u32;\n}\n",
     )
     .unwrap();
-    add_to_config(&project, "wire = { framing = \"jsonrpc\" }");
+    add_to_config(&project, "wire = { envelope = \"jsonrpc@1\" }");
 
     comline_cmd()
         .current_dir(&project)
@@ -409,12 +409,12 @@ fn a_package_without_protocols_gets_no_serve_note() {
 }
 
 #[test]
-fn comline_toml_default_framing_says_it_moved() {
+fn comline_toml_default_envelope_says_it_moved() {
     let temp = tempfile::tempdir().unwrap();
     let project = copy_fixture("chat_project", temp.path());
     fs::write(
         project.join("comline.toml"),
-        "[generate]\ndefault_framing = \"jsonrpc\"\n",
+        "[generate]\ndefault_envelope = \"jsonrpc\"\n",
     )
     .unwrap();
 
@@ -424,9 +424,11 @@ fn comline_toml_default_framing_says_it_moved() {
         .assert()
         .failure()
         .stderr(predicate::str::contains(
-            "`default_framing` moved from comline.toml to config.idp",
+            "`default_envelope` moved from comline.toml to config.idp",
         ))
-        .stderr(predicate::str::contains("wire = { framing = \"jsonrpc\" }"));
+        .stderr(predicate::str::contains(
+            "wire = { envelope = \"jsonrpc@1\" }",
+        ));
 }
 
 #[test]
@@ -1021,8 +1023,8 @@ fn async_without_a_connection_protocol_warns() {
     let config = fs::read_to_string(project.join("config.idp")).unwrap();
 
     // Every protocol lockstep: nothing for `async` to change. The warning
-    // names the framing's title and why it keeps a protocol off a connection.
-    add_to_config(&project, "wire = { framing = \"datagram\" }");
+    // names the envelope's title and why it keeps a protocol off a connection.
+    add_to_config(&project, "wire = { envelope = \"comline.call@1\" }");
     comline_cmd()
         .current_dir(&project)
         .args(["generation", "--target", "rust"])
@@ -1030,12 +1032,12 @@ fn async_without_a_connection_protocol_warns() {
         .success()
         .stderr(predicate::str::contains(warning))
         .stderr(predicate::str::contains(
-            "every protocol here is lockstep: on datagram@1 (its frames go one way",
+            "every protocol here is lockstep: on comline.call@1 (its frames go one way",
         ));
 
     // The same on JSON-RPC, whose frames don't name the protocol.
     fs::write(project.join("config.idp"), &config).unwrap();
-    add_to_config(&project, "wire = { framing = \"jsonrpc\" }");
+    add_to_config(&project, "wire = { envelope = \"jsonrpc@1\" }");
     comline_cmd()
         .current_dir(&project)
         .args(["generation", "--target", "rust"])
@@ -1056,10 +1058,10 @@ fn async_without_a_connection_protocol_warns() {
         .stderr(predicate::str::contains(warning).not());
 }
 
-/// The profile `acme` ships for its framing.
+/// The profile `acme` ships for its envelope.
 const LINES_PROFILE: &str = r#"{
   "name": "com.acme.lines@1",
-  "kind": "framing",
+  "kind": "envelope",
   "facts": {
     "calls": { "value": "by_name", "proven_by": ["lines/request"] },
     "directions": { "value": "both", "proven_by": ["lines/request"] },
@@ -1069,9 +1071,9 @@ const LINES_PROFILE: &str = r#"{
   }
 }"#;
 
-/// `acme`, declaring the framing `com.acme.lines@1` with `map` as its
+/// `acme`, declaring the envelope `com.acme.lines@1` with `map` as its
 /// suggested mappings, and `app`, depending on it with a protocol over that
-/// framing. Returns `app`'s directory.
+/// envelope. Returns `app`'s directory.
 fn acme_and_app(root: &std::path::Path, map: &str) -> std::path::PathBuf {
     let acme = root.join("acme");
     fs::create_dir_all(acme.join("src")).unwrap();
@@ -1079,14 +1081,14 @@ fn acme_and_app(root: &std::path::Path, map: &str) -> std::path::PathBuf {
         acme.join("config.idp"),
         with_bounds(&format!(
             "congregation acme\nspecification_version = 1\n\n\
-             encodings = {{\n    \"com.acme.lines@1\" = {{\n        kind = \"framing\"\n        \
-             profile = \"lines.json\"\n        map = {{ {map} }}\n    }}\n}}\n"
+             wire = {{\n    declares = {{\n        \"com.acme.lines@1\" = {{\n            kind = \"envelope\"\n            \
+             profile = \"lines.json\"\n            map = {{ {map} }}\n        }}\n    }}\n}}\n"
         )),
     )
     .unwrap();
     fs::write(acme.join("lines.json"), LINES_PROFILE).unwrap();
-    // Vectors beside the profile: without them, a protocol over the framing
-    // gives up encoding conformance and needs `@unverified` (core#148).
+    // Vectors beside the profile: without them, a protocol over the envelope
+    // gives up wire conformance and needs `@unverified` (core#148).
     fs::write(
         acme.join("lines.vectors.json"),
         include_str!("../fixtures/conformance_package/profiles/lines.vectors.json"),
@@ -1105,14 +1107,14 @@ fn acme_and_app(root: &std::path::Path, map: &str) -> std::path::PathBuf {
         with_bounds(
             "congregation app\nspecification_version = 1\n\n\
              code_generation = {\n    languages = {\n        rust#1.85.0 = {}\n    }\n}\n\n\
-             settings = { annotations = { framing = { allowed = true } } }\n\n\
+             settings = { annotations = { envelope = { allowed = true } } }\n\n\
              dependencies = {\n    acme = { path = \"../acme\" }\n}\n",
         ),
     )
     .unwrap();
     fs::write(
         app.join("src/api.ids"),
-        "@framing = \"com.acme.lines@1\"\nprotocol Echo {\n    function echo(text: string) -> string;\n}\n",
+        "@envelope = \"com.acme.lines@1\"\nprotocol Echo {\n    function echo(text: string) -> string;\n}\n",
     )
     .unwrap();
     app
@@ -1122,14 +1124,14 @@ fn generated_api(app: &std::path::Path) -> String {
     fs::read_to_string(app.join("generated/rust/api.rs")).unwrap()
 }
 
-/// A dependency's framing that writes JSON encodes with JSON, by what its
+/// A dependency's envelope that writes JSON encodes with JSON, by what its
 /// profile states: the request carries it from the declaration.
 #[test]
-fn a_dependencys_framing_writing_json_encodes_with_json() {
+fn a_dependencys_envelope_writing_json_encodes_with_json() {
     let temp = tempfile::tempdir().unwrap();
     let app = acme_and_app(
         temp.path(),
-        "rust = { type = \"acme::LinesFraming\" package = \"acme\" }",
+        "rust = { type = \"acme::LinesEnvelope\" package = \"acme\" }",
     );
     let generate = || {
         comline_cmd()
@@ -1158,15 +1160,15 @@ fn a_dependencys_framing_writing_json_encodes_with_json() {
     );
 }
 
-/// A dependency's framing: the declaring package's suggested mapping when
+/// A dependency's envelope: the declaring package's suggested mapping when
 /// comline.toml says nothing, and comline.toml's (the target's over
 /// `[generate]`'s) when it does.
 #[test]
-fn a_dependencys_framing_generates_its_mapped_type() {
+fn a_dependencys_envelope_generates_its_mapped_type() {
     let temp = tempfile::tempdir().unwrap();
     let app = acme_and_app(
         temp.path(),
-        "rust = { type = \"acme::LinesFraming\" package = \"acme\" }",
+        "rust = { type = \"acme::LinesEnvelope\" package = \"acme\" }",
     );
     let generate = || {
         comline_cmd()
@@ -1177,58 +1179,58 @@ fn a_dependencys_framing_generates_its_mapped_type() {
 
     generate().success();
     assert!(
-        generated_api(&app).contains("let framing = acme::LinesFraming;"),
+        generated_api(&app).contains("let envelope = acme::LinesEnvelope;"),
         "{}",
         generated_api(&app)
     );
 
     fs::write(
         app.join("comline.toml"),
-        "[generate]\nencodings = { \"com.acme.lines@1\" = \"section::Lines\" }\n",
+        "[generate]\nwire = { \"com.acme.lines@1\" = \"section::Lines\" }\n",
     )
     .unwrap();
     generate().success();
-    assert!(generated_api(&app).contains("let framing = section::Lines;"));
+    assert!(generated_api(&app).contains("let envelope = section::Lines;"));
 
     fs::write(
         app.join("comline.toml"),
-        "[generate]\nencodings = { \"com.acme.lines@1\" = \"section::Lines\" }\n\n\
+        "[generate]\nwire = { \"com.acme.lines@1\" = \"section::Lines\" }\n\n\
          [[generate.target]]\nlanguage = \"rust\"\n\
-         encodings = { \"com.acme.lines@1\" = { type = \"mine::Lines\", package = \"mine\", version = \"1\" } }\n",
+         wire = { \"com.acme.lines@1\" = { type = \"mine::Lines\", package = \"mine\", version = \"1\" } }\n",
     )
     .unwrap();
     generate().success();
     let api = generated_api(&app);
-    assert!(api.contains("let framing = mine::Lines;"), "{api}");
+    assert!(api.contains("let envelope = mine::Lines;"), "{api}");
     assert!(!api.contains("section::Lines"), "{api}");
 }
 
 #[test]
-fn an_unmapped_dependency_framing_is_an_error_naming_it() {
+fn an_unmapped_dependency_envelope_is_an_error_naming_it() {
     let temp = tempfile::tempdir().unwrap();
     // A suggestion for TypeScript only: nothing for Rust.
-    let app = acme_and_app(temp.path(), "typescript = { type = \"LinesFraming\" }");
+    let app = acme_and_app(temp.path(), "typescript = { type = \"LinesEnvelope\" }");
     comline_cmd()
         .current_dir(&app)
         .args(["generation", "--target", "rust"])
         .assert()
         .failure()
         .stderr(predicate::str::contains(
-            "encoding `com.acme.lines@1` has no rust mapping",
+            "wire entry `com.acme.lines@1` has no rust mapping",
         ))
         .stderr(predicate::str::contains(
-            "encodings = { \"com.acme.lines@1\" = \"<type>\" }",
+            "wire = { \"com.acme.lines@1\" = \"<type>\" }",
         ));
     assert!(!app.join("generated").exists(), "nothing was written");
 }
 
 #[test]
-fn a_bad_comline_toml_encoding_entry_is_refused() {
+fn a_bad_comline_toml_wire_entry_is_refused() {
     let temp = tempfile::tempdir().unwrap();
-    let app = acme_and_app(temp.path(), "rust = { type = \"acme::LinesFraming\" }");
+    let app = acme_and_app(temp.path(), "rust = { type = \"acme::LinesEnvelope\" }");
     fs::write(
         app.join("comline.toml"),
-        "[generate]\nencodings = { \"com.acme.lines@1\" = { ty = \"x::Lines\" } }\n",
+        "[generate]\nwire = { \"com.acme.lines@1\" = { ty = \"x::Lines\" } }\n",
     )
     .unwrap();
     comline_cmd()
@@ -1238,21 +1240,21 @@ fn a_bad_comline_toml_encoding_entry_is_refused() {
         .failure();
 }
 
-/// cli#81: a framing nothing declares used to generate as the datagram
-/// framing. It's an error, before anything is generated.
+/// cli#81: an envelope nothing declares used to generate as the call
+/// envelope. It's an error, before anything is generated.
 #[test]
-fn an_unknown_framing_is_an_error() {
+fn an_unknown_envelope_is_an_error() {
     let temp = tempfile::tempdir().unwrap();
     let project = fixture_project(temp.path());
     let config = fs::read_to_string(project.join("config.idp")).unwrap();
     fs::write(
         project.join("config.idp"),
-        with_setting(&config, "annotations = { framing = { allowed = true } }"),
+        with_setting(&config, "annotations = { envelope = { allowed = true } }"),
     )
     .unwrap();
     fs::write(
         project.join("src/pigeon.ids"),
-        "@framing = \"com.acme.pigeon@1\"\nprotocol Coo {\n    function coo();\n}\n",
+        "@envelope = \"com.acme.pigeon@1\"\nprotocol Coo {\n    function coo();\n}\n",
     )
     .unwrap();
     comline_cmd()
@@ -1265,7 +1267,7 @@ fn an_unknown_framing_is_an_error() {
 }
 
 /// A format a built-in generator doesn't support is refused with its support
-/// table's message and tracking link, not the encoding resolution's "no
+/// table's message and tracking link, not the wire resolution's "no
 /// typescript mapping" (which is true, but not the reason or the way out).
 #[test]
 fn an_unsupported_format_gives_the_support_tables_message() {
@@ -1356,12 +1358,12 @@ fn validate_on_decode_off_needs_a_reason_and_is_shown() {
     assert!(accounts.contains("try_from"), "{accounts}");
 }
 
-/// A package choosing `datagram@3` and `comline@2` takes its wire numbers
+/// A package choosing `comline.call@3` and `comline.handshake@2` takes its wire numbers
 /// and the rest of its facts from its build history: generating before a
 /// build, or after the schemas changed since one, is refused with what to
 /// run, never numbered by position.
 #[test]
-fn datagram3_and_comline2_take_their_facts_from_the_last_build() {
+fn call3_and_handshake2_take_their_facts_from_the_last_build() {
     let temp = tempfile::tempdir().unwrap();
     let project = temp.path().join("chat");
     comline_cmd()
@@ -1372,9 +1374,9 @@ fn datagram3_and_comline2_take_their_facts_from_the_last_build() {
     let config = fs::read_to_string(project.join("config.idp"))
         .unwrap()
         .replace(
-            "// wire = { format = \"packed@1\" framing = \"datagram@3\" }",
-            "wire = { format = \"packed@1\" framing = \"datagram@3\" }\n\
-         handshake = { name = \"comline@2\" newer_consumer = \"refuse\" }",
+            "// wire = { format = \"comline.packed@1\" envelope = \"comline.call@3\" }",
+            "wire = {\n    format = \"comline.packed@1\"\n    envelope = \"comline.call@3\"\n    \
+         handshake = { name = \"comline.handshake@2\" newer_consumer = \"refuse\" }\n}",
         );
     fs::write(project.join("config.idp"), config).unwrap();
     let chat = |functions: &str| {
@@ -1452,7 +1454,7 @@ fn datagram3_and_comline2_take_their_facts_from_the_last_build() {
 // -------- a dependency's protocols the package doesn't reach (generation#143) --------
 
 /// A package `app` that uses only the types of its dependency `greeting`,
-/// which declares a protocol under `datagram@3` and `comline@2`. Returns
+/// which declares a protocol under `comline.call@3` and `comline.handshake@2`. Returns
 /// `app`'s directory, declaring Rust and TypeScript.
 fn app_using_a_dependencys_types(root: &std::path::Path) -> std::path::PathBuf {
     let greeting = root.join("greeting");
@@ -1464,9 +1466,9 @@ fn app_using_a_dependencys_types(root: &std::path::Path) -> std::path::PathBuf {
     let config = fs::read_to_string(greeting.join("config.idp"))
         .unwrap()
         .replace(
-            "// wire = { format = \"packed@1\" framing = \"datagram@3\" }",
-            "wire = { format = \"packed@1\" framing = \"datagram@3\" }\n\
-             handshake = { name = \"comline@2\" newer_consumer = \"refuse\" }",
+            "// wire = { format = \"comline.packed@1\" envelope = \"comline.call@3\" }",
+            "wire = {\n    format = \"comline.packed@1\"\n    envelope = \"comline.call@3\"\n    \
+         handshake = { name = \"comline.handshake@2\" newer_consumer = \"refuse\" }\n}",
         );
     fs::write(greeting.join("config.idp"), config).unwrap();
     fs::write(
@@ -1547,8 +1549,8 @@ fn a_built_versions_dependency_protocol_is_left_alone_too() {
 
 // -------- protocols in nested schemas (generation#148) --------
 
-/// A package with no dependencies, on the defaults (`datagram@3` and
-/// `comline@2`), whose protocol is in `src/chat/admin.ids`: its namespace is
+/// A package with no dependencies, on the defaults (`comline.call@3` and
+/// `comline.handshake@2`), whose protocol is in `src/chat/admin.ids`: its namespace is
 /// `chat/admin` in the generation request and `chat::admin` in the facts the
 /// build recorded, and the two have to meet. Declares Rust and TypeScript.
 fn package_with_a_nested_protocol(root: &std::path::Path) -> std::path::PathBuf {
@@ -1561,9 +1563,9 @@ fn package_with_a_nested_protocol(root: &std::path::Path) -> std::path::PathBuf 
     let config = fs::read_to_string(project.join("config.idp"))
         .unwrap()
         .replace(
-            "// wire = { format = \"packed@1\" framing = \"datagram@3\" }",
-            "wire = { format = \"packed@1\" framing = \"datagram@3\" }\n\
-             handshake = { name = \"comline@2\" newer_consumer = \"refuse\" }",
+            "// wire = { format = \"comline.packed@1\" envelope = \"comline.call@3\" }",
+            "wire = {\n    format = \"comline.packed@1\"\n    envelope = \"comline.call@3\"\n    \
+         handshake = { name = \"comline.handshake@2\" newer_consumer = \"refuse\" }\n}",
         )
         .replace(
             "rust#1.85.0 = {}",

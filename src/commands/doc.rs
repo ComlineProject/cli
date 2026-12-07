@@ -98,7 +98,7 @@ struct Version {
     /// Its own frozen schemas: not its dependencies' or `std`'s.
     schemas: Vec<Vec<FrozenUnit>>,
     /// Its frozen configs, own and its dependencies': the `wire` and the
-    /// encodings its changelogs are measured under.
+    /// wire entries its changelogs are measured under.
     configs: StoredConfigs,
     /// The commits its changelogs are computed from, for the cache key.
     changelog_from: Vec<Hash>,
@@ -721,7 +721,7 @@ fn compiled_configs(context: &ProjectContext) -> StoredConfigs {
 }
 
 /// What changed from one version to the next, each given as its frozen schemas
-/// and configs, the encodings read from the configs.
+/// and configs, the wire entries read from the configs.
 fn changelog(
     from: &str,
     old: (&[Vec<FrozenUnit>], &StoredConfigs),
@@ -730,9 +730,9 @@ fn changelog(
 ) -> doc::Changelog {
     doc::changelog(
         from,
-        (old.0, &old.1.own, &old.1.encodings()),
+        (old.0, &old.1.own, &old.1.wire_entries()),
         to,
-        (new.0, &new.1.own, &new.1.encodings()),
+        (new.0, &new.1.own, &new.1.wire_entries()),
     )
 }
 

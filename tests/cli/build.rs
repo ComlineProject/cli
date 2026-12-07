@@ -171,17 +171,17 @@ fn refuses_a_declaration_below_a_dependencys() {
 
 #[test]
 fn refuses_bare_jsonrpc_names_that_would_clash_on_a_connection() {
-    let allow_framing = "\nsettings = {\n    annotations = {\n        framing = {\n            allowed = true\n        }\n    }\n}\n";
-    let schema = |admin_framing: &str| {
+    let allow_envelope = "\nsettings = {\n    annotations = {\n        envelope = {\n            allowed = true\n        }\n    }\n}\n";
+    let schema = |admin_envelope: &str| {
         format!(
-            "@framing = \"jsonrpc\"\nprotocol Chat {{\n    function send(text: string) -> u64;\n}}\n\n\
-             @framing = {admin_framing}\nprotocol Admin {{\n    function send(text: string) -> u64;\n}}\n\n\
-             @provider = Client\n@framing = \"jsonrpc\"\nprotocol Events {{\n    function ping();\n}}\n"
+            "@envelope = \"jsonrpc\"\nprotocol Chat {{\n    function send(text: string) -> u64;\n}}\n\n\
+             @envelope = {admin_envelope}\nprotocol Admin {{\n    function send(text: string) -> u64;\n}}\n\n\
+             @provider = Client\n@envelope = \"jsonrpc\"\nprotocol Events {{\n    function ping();\n}}\n"
         )
     };
 
     let temp = tempfile::tempdir().unwrap();
-    let project = declaring(temp.path(), "rust#1.85.0 = {}", allow_framing);
+    let project = declaring(temp.path(), "rust#1.85.0 = {}", allow_envelope);
     std::fs::write(project.join("src/link.ids"), schema("\"jsonrpc\"")).unwrap();
     build(&project).failure().stderr(predicate::str::contains(
         "every target: protocols `link::Chat` and `link::Admin` both have a function `send`",
@@ -203,21 +203,21 @@ fn refuses_bare_jsonrpc_names_that_would_clash_on_a_connection() {
 /// on a connection.
 #[test]
 fn a_dependencys_jsonrpc_method_name_is_no_clash_for_the_packages_own() {
-    let allow_framing = "\nsettings = {\n    annotations = {\n        framing = {\n            allowed = true\n        }\n    }\n}\n";
+    let allow_envelope = "\nsettings = {\n    annotations = {\n        envelope = {\n            allowed = true\n        }\n    }\n}\n";
     let temp = tempfile::tempdir().unwrap();
     let shared = temp.path().join("shared");
     std::fs::create_dir_all(shared.join("src")).unwrap();
     std::fs::write(
         shared.join("config.idp"),
         with_bounds(&format!(
-            "congregation shared\nspecification_version = 1\n{allow_framing}"
+            "congregation shared\nspecification_version = 1\n{allow_envelope}"
         )),
     )
     .unwrap();
     std::fs::write(
         shared.join("src/chat.ids"),
         "struct Message {\n    text: string\n}\n\n\
-         @framing = \"jsonrpc\"\nprotocol Chat {\n    function send(text: string) -> u64;\n}\n",
+         @envelope = \"jsonrpc\"\nprotocol Chat {\n    function send(text: string) -> u64;\n}\n",
     )
     .unwrap();
 
@@ -225,14 +225,14 @@ fn a_dependencys_jsonrpc_method_name_is_no_clash_for_the_packages_own() {
         temp.path(),
         "rust#1.85.0 = {}",
         &format!(
-            "{allow_framing}dependencies = {{\n    shared = {{\n        path = \"../shared\"\n    }}\n}}\n"
+            "{allow_envelope}dependencies = {{\n    shared = {{\n        path = \"../shared\"\n    }}\n}}\n"
         ),
     );
     std::fs::write(
         project.join("src/admin.ids"),
         "use shared::chat::Message\n\nstruct Note {\n    message: Message\n}\n\n\
-         @framing = \"jsonrpc\"\nprotocol Admin {\n    function send(text: string) -> u64;\n}\n\n\
-         @provider = Client\n@framing = \"jsonrpc\"\nprotocol Events {\n    function ping();\n}\n",
+         @envelope = \"jsonrpc\"\nprotocol Admin {\n    function send(text: string) -> u64;\n}\n\n\
+         @provider = Client\n@envelope = \"jsonrpc\"\nprotocol Events {\n    function ping();\n}\n",
     )
     .unwrap();
 

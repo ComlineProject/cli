@@ -110,7 +110,7 @@ fn short(hash: &Hash) -> String {
 
 fn build_once(work_dir: &Path, offer_migration: bool) -> Result<()> {
     ui::step(format!("Building project{}", ui::at_path(work_dir)));
-    // Every package has an id (its identity for `comline@2`); one without
+    // Every package has an id (its identity for `comline.handshake@2`); one without
     // gets it here, as one line in config.idp.
     match comline_core::package::id::ensure_in_config(work_dir) {
         Ok(Some(id)) => ui::note(format!(

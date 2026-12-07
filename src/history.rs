@@ -126,7 +126,7 @@ pub fn load_config(store: &ObjectStore, commit: &Commit) -> Result<Vec<ConfigUni
 }
 
 /// Every config `commit` holds: the package's own and each vendored
-/// dependency's, for the encodings its changelogs are judged under.
+/// dependency's, for the wire entries its changelogs are judged under.
 pub fn load_stored_configs(store: &ObjectStore, commit: &Commit) -> Result<StoredConfigs> {
     let root_bytes = store
         .read(&commit.tree)

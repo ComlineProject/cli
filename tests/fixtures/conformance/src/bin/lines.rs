@@ -1,4 +1,4 @@
-//! A stub implementation of a third-party framing, `com.acme.lines@1`: a
+//! A stub implementation of a third-party envelope, `com.acme.lines@1`: a
 //! request is `REQ <request id> <method> <params as JSON>`, a response
 //! `OK <request id> <payload hex>`, `ERR <request id> <error id> <body hex>`
 //! or `FAULT <request id>`, each as ASCII.
@@ -42,7 +42,7 @@ fn encode(op: &str, input: &Value) -> Option<String> {
 /// from `input`; `None` to refuse.
 fn decode(op: &str, input: &Value, text: &str) -> Option<Value> {
     let mut out: Map<String, Value> = Map::new();
-    out.insert("framing".into(), json!(NAME));
+    out.insert("envelope".into(), json!(NAME));
     let words: Vec<&str> = text.splitn(4, ' ').collect();
     match (op, words.as_slice()) {
         ("request", ["REQ", id, method, params]) => {
@@ -81,12 +81,12 @@ fn answer(request: &Value) -> Value {
     let input = &request["input"];
     if op == "version" {
         return json!({ "id": id, "version": {
-            "protocol": 1, "ops": ["request", "response", "version"],
-            "formats": [], "framings": [NAME],
+            "protocol": 2, "ops": ["request", "response", "version"],
+            "formats": [], "envelopes": [NAME],
         }});
     }
-    if !matches!(op, "request" | "response") || input["framing"] != NAME {
-        return json!({ "id": id, "not_implemented": format!("{op} on {}", input["framing"]) });
+    if !matches!(op, "request" | "response") || input["envelope"] != NAME {
+        return json!({ "id": id, "not_implemented": format!("{op} on {}", input["envelope"]) });
     }
     match request.get("bytes").and_then(Value::as_str) {
         None => match encode(op, input) {

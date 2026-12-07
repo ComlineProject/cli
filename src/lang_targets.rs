@@ -21,7 +21,7 @@
 use std::collections::BTreeMap;
 
 use comline_codegen::features::{self, Options};
-use comline_codegen::protocol::{EncodingMapping, Packages, Provenance};
+use comline_codegen::protocol::{Packages, Provenance, WireMapping};
 use comline_codegen::versions::LangVersion;
 use comline_codegen::{Registry, Resolved, Unresolved};
 use comline_core::diagnostics::{Diagnostic, DiagnosticCode};
@@ -185,8 +185,8 @@ pub fn check_declared(context: &ProjectContext, registry: &Registry) -> eyre::Re
         })
         .collect();
 
-    // What each framing the package can see states, which the rules below go by.
-    let framings: BTreeMap<String, EncodingMapping> = config
+    // What each wire entry the package can see states, which the rules below go by.
+    let wire: BTreeMap<String, WireMapping> = config
         .iter()
         .chain(
             context
@@ -195,14 +195,14 @@ pub fn check_declared(context: &ProjectContext, registry: &Registry) -> eyre::Re
                 .flat_map(|(_, units)| units),
         )
         .filter_map(|unit| match unit {
-            ConfigUnit::Encoding {
+            ConfigUnit::WireDeclaration {
                 name,
                 grammar,
                 calls,
                 ..
             } => Some((
-                comline_codegen::encodings::canonical(name),
-                EncodingMapping {
+                comline_codegen::wire::canonical(name),
+                WireMapping {
                     grammar: grammar.clone(),
                     calls: calls.clone(),
                     ..Default::default()
@@ -234,7 +234,7 @@ pub fn check_declared(context: &ProjectContext, registry: &Registry) -> eyre::Re
         // promise, so only what the schemas and config.idp use is checked.
         let options = Options {
             wire_format: Some(frozen::wire_format(config).to_string()),
-            encodings: framings.clone(),
+            wire: wire.clone(),
             ..Options::default()
         };
         if let Some(refusal) = unsupported(&d.language, &resolved, &schemas, &options) {
@@ -264,7 +264,7 @@ pub fn check_declared(context: &ProjectContext, registry: &Registry) -> eyre::Re
     for clash in comline_codegen::checks::method_name_clashes_among(
         &schemas,
         Packages::of(&[], &provenance),
-        &framings,
+        &wire,
     ) {
         problems.push(format!("every target: {}", clash.message));
     }
