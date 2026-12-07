@@ -54,7 +54,7 @@ const COMLINE_TOML: &str = "\
 # package_versions = \"latest\"                      # latest | all | [\"0.3.0\", \"0.4.0\"]
 # validate_on_decode = \"collect\"                  # run `@validators` while decoding: collect | first | { off = \"why\" }
 # async = false                                    # protocols on a connection get async handlers and senders
-# encodings = { \"com.acme.lines@1\" = \"acme::LinesFraming\" }  # the type implementing an encoding, over its package's suggestion
+# wire = { \"com.acme.lines@1\" = \"acme::LinesEnvelope\" }  # the type implementing a wire profile, over its package's suggestion
 #
 # One block per declared language you want to configure. A block sets that
 # language's output; it does not decide which languages are generated, and
@@ -149,7 +149,7 @@ code_generation = {{
 }}
 
 // The wire both ends speak; these are the defaults.
-// wire = {{ format = \"packed@1\" framing = \"datagram@3\" }}
+// wire = {{ format = \"comline.packed@1\" envelope = \"comline.call@3\" }}
 
 // Every string and list needs a maximum. A type can write its own
 // (`char[max 64]`, `u32[max 10]`); these are the package's defaults for the

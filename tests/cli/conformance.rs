@@ -70,7 +70,7 @@ fn corpus() -> &'static PathBuf {
 }
 
 #[test]
-fn the_reference_passes_every_official_encoding() {
+fn the_reference_passes_every_official_wire_profile() {
     comline_cmd()
         .args([
             "conformance",
@@ -81,41 +81,43 @@ fn the_reference_passes_every_official_encoding() {
         .arg(corpus())
         .assert()
         .success()
-        .stderr(predicate::str::contains("packed@1 (format): "))
-        // Spec 0.2: the `comline@1` handshake profile's `handshake_check`
+        .stderr(predicate::str::contains("comline.packed@1 (format): "))
+        // Spec 0.2: the `comline.handshake@1` handshake profile's `handshake_check`
         // cases load, and the reference answers them.
-        .stderr(predicate::str::contains("comline@1 (handshake): "))
+        .stderr(predicate::str::contains(
+            "comline.handshake@1 (handshake): ",
+        ))
         .stderr(predicate::str::contains("failed").not())
         .stderr(predicate::str::contains("unproven").not())
         .stderr(predicate::str::contains(
             "proven  struct_fields: by_position",
         ))
-        .stderr(predicate::str::contains("conforms to every encoding"));
+        .stderr(predicate::str::contains("conforms to every wire profile"));
 }
 
 #[test]
 fn a_flipped_byte_fails_with_a_diff() {
     comline_cmd()
         .args(["conformance", "--impl", &implementation("flipper")])
-        .args(["--encoding", "datagram@1", "--corpus"])
+        .args(["--wire", "comline.call@1", "--corpus"])
         .arg(corpus())
         .assert()
         .code(1)
         .stderr(predicate::str::contains(
-            "unproven  calls: by_index — case `framing-datagram/request` failed",
+            "unproven  calls: by_index — case `envelope-call1/request` failed",
         ))
         .stderr(predicate::str::contains(
-            "framing-datagram/request failed: encodes wrong",
+            "envelope-call1/request failed: encodes wrong",
         ))
         .stderr(predicate::str::contains("expected: 03002a"))
         .stderr(predicate::str::contains("got: fc002a"))
         .stderr(predicate::str::contains("^^ byte 0 differs"));
 }
 
-/// A package declaring a namespaced framing, with its vectors beside its
+/// A package declaring a namespaced envelope, with its vectors beside its
 /// profile, and a stub implementing it.
 #[test]
-fn a_package_proves_its_own_framing() {
+fn a_package_proves_its_own_envelope() {
     let temp = tempfile::tempdir().unwrap();
     let project = copy_fixture("conformance_package", temp.path());
     copy_dir_all(
@@ -129,7 +131,7 @@ fn a_package_proves_its_own_framing() {
         .assert()
         .success()
         .stderr(predicate::str::contains(
-            "com.acme.lines@1 (framing): 8/8 case(s) pass",
+            "com.acme.lines@1 (envelope): 8/8 case(s) pass",
         ))
         .stderr(predicate::str::contains("proven  calls: by_name"))
         .stderr(predicate::str::contains("proven  directions: both"))
@@ -140,7 +142,7 @@ fn a_package_proves_its_own_framing() {
     comline_cmd()
         .current_dir(&project)
         .args(["conformance", "--impl", &implementation("reference")])
-        .args(["--encoding", "com.acme.lines@1"])
+        .args(["--wire", "com.acme.lines@1"])
         .assert()
         .code(1)
         .stderr(predicate::str::contains("doesn't list `com.acme.lines@1`"))
@@ -168,12 +170,14 @@ fn an_official_name_points_at_the_corpus() {
             "conformance",
             "--impl",
             "/bin/true",
-            "--encoding",
-            "packed@1",
+            "--wire",
+            "comline.packed@1",
         ])
         .assert()
         .code(1)
-        .stderr(predicate::str::contains("doesn't declare `packed@1`"))
+        .stderr(predicate::str::contains(
+            "doesn't declare `comline.packed@1`",
+        ))
         .stderr(predicate::str::contains("--corpus"));
 }
 
@@ -186,7 +190,7 @@ fn json_reports_a_passing_run() {
             &implementation("reference"),
             "--json",
         ])
-        .args(["--encoding", "packed@1", "--corpus"])
+        .args(["--wire", "comline.packed@1", "--corpus"])
         .arg(corpus())
         .assert()
         .success()
@@ -199,16 +203,16 @@ fn json_reports_a_passing_run() {
     assert_eq!(report["totals"]["problems"], 0);
     assert_eq!(report["totals"]["cases"], report["totals"]["passed"]);
     assert!(report["implementation"]["version"]["protocol"].is_number());
-    let encoding = &report["encodings"][0];
-    assert_eq!(encoding["name"], "packed@1");
-    assert_eq!(encoding["kind"], "format");
-    assert_eq!(encoding["listed_by_implementation"], true);
-    assert!(encoding["facts"]
+    let entry = &report["wire"][0];
+    assert_eq!(entry["name"], "comline.packed@1");
+    assert_eq!(entry["kind"], "format");
+    assert_eq!(entry["listed_by_implementation"], true);
+    assert!(entry["facts"]
         .as_array()
         .unwrap()
         .iter()
         .all(|f| f["proven"] == true));
-    assert!(encoding["cases"]
+    assert!(entry["cases"]
         .as_array()
         .unwrap()
         .iter()
@@ -224,7 +228,7 @@ fn json_reports_a_failing_run_and_still_exits_1() {
             &implementation("flipper"),
             "--json",
         ])
-        .args(["--encoding", "datagram@1", "--corpus"])
+        .args(["--wire", "comline.call@1", "--corpus"])
         .arg(corpus())
         .assert()
         .code(1);
@@ -233,16 +237,16 @@ fn json_reports_a_failing_run_and_still_exits_1() {
     assert_eq!(report["format"], 1);
     assert_eq!(report["verdict"], "fails");
     assert!(report["totals"]["problems"].as_u64().unwrap() > 0);
-    let encoding = &report["encodings"][0];
-    let failed = encoding["cases"]
+    let entry = &report["wire"][0];
+    let failed = entry["cases"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|c| c["id"] == "framing-datagram/request")
+        .find(|c| c["id"] == "envelope-call1/request")
         .unwrap();
     assert_eq!(failed["outcome"], "fail");
     assert!(failed["detail"].as_str().unwrap().contains("encodes wrong"));
-    assert!(encoding["facts"]
+    assert!(entry["facts"]
         .as_array()
         .unwrap()
         .iter()

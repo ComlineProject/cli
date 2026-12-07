@@ -47,7 +47,7 @@ eyre = "0.6.8"
 # needs real I/O (git fetch, filesystem), so it's off by default for
 # `comline-core`'s wasm32 consumers (the playground editor, the language
 # server); the CLI is the one consumer that actually runs `comline build`.
-comline-core = { git = "https://github.com/ComlineProject/core", rev = "2a8d99759fc956ce34c7eb9e45d0822e3cc30b04", features = ["deps"] }
+comline-core = { git = "https://github.com/ComlineProject/core", rev = "bce5f3af11664e1869821ee0bac7c447b0d7fa3e", features = ["deps"] }
 # `comline fmt`, and the same formatter the language server runs. Pinned to
 # a commit on the same `comline-core` rev as above, so there's one core and
 # the compiler's own grammar.
@@ -57,17 +57,17 @@ comline-formatter = { git = "https://github.com/ComlineProject/formatter", rev =
 # `comline-codegen`'s types, so the rev below must be byte-identical to the
 # one *they* pin - Cargo only unifies a git dependency across identical rev
 # strings, and two copies of `GenRequest` are two incompatible types.
-comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "46e270dff7698462bbcfd4dd253805423fd05c89" }
+comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "f5d6b4b0c85232cd916471bfca0ab1db751f6bac" }
 # The official Markdown and HTML documentation renderers (`comline doc`),
 # linked in like the official generators. Same generation rev as
 # `comline-codegen`.
-comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "46e270dff7698462bbcfd4dd253805423fd05c89" }
-comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "46e270dff7698462bbcfd4dd253805423fd05c89" }
-comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "31d7ad86ee092345e05dad418adc9b12434fdc4e", optional = true }
-comline-codegen-typescript = { git = "https://github.com/ComlineProject/comline-typescript", rev = "28055cf237016cc48c69bf7d3f2fa79dd7a95024", optional = true }
+comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "f5d6b4b0c85232cd916471bfca0ab1db751f6bac" }
+comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "f5d6b4b0c85232cd916471bfca0ab1db751f6bac" }
+comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "8ac8c7081cdf0e97fe3d8a59055a32bdeafaf9c0", optional = true }
+comline-codegen-typescript = { git = "https://github.com/ComlineProject/comline-typescript", rev = "af22b27f75247f3d0125b7183e79610151a17cc8", optional = true }
 # `comline conformance`: the conformance runner (corpus loading, judging,
 # profile proofs) and its case format, a public spec. Pinned by git rev.
-comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "e7362217e95f8d22bbce181746562054974e659a" }
+comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "6a1273b7646c942f358cad992332b7e12a6d69fc" }
 # `comline doc open` / `--open`: the system's default handler for a file (a
 # browser for HTML). Exact pin; no default features (`reveal` pulls in D-Bus).
 opener = { version = "=0.9.0", default-features = false }

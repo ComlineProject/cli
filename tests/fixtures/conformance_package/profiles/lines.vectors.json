@@ -7,7 +7,7 @@
       "input": {
         "call_id": 3,
         "format": "json@1",
-        "framing": "com.acme.lines@1",
+        "envelope": "com.acme.lines@1",
         "method": "greet",
         "params": {
           "array": [
@@ -29,7 +29,7 @@
       "input": {
         "call_id": 3,
         "format": "msgpack@1",
-        "framing": "com.acme.lines@1",
+        "envelope": "com.acme.lines@1",
         "method": "greet",
         "params": {
           "array": [
@@ -49,7 +49,7 @@
       "id": "lines/ok",
       "op": "response",
       "input": {
-        "framing": "com.acme.lines@1",
+        "envelope": "com.acme.lines@1",
         "kind": "ok",
         "payload": "6869",
         "request_id": "7"
@@ -61,7 +61,7 @@
       "op": "response",
       "input": {
         "body": "6e6f",
-        "framing": "com.acme.lines@1",
+        "envelope": "com.acme.lines@1",
         "id": 2,
         "kind": "err",
         "request_id": "7"
@@ -72,7 +72,7 @@
       "id": "lines/fault",
       "op": "response",
       "input": {
-        "framing": "com.acme.lines@1",
+        "envelope": "com.acme.lines@1",
         "kind": "fault",
         "request_id": "9"
       },
@@ -82,7 +82,7 @@
       "id": "lines/reject-unknown-kind",
       "op": "response",
       "input": {
-        "framing": "com.acme.lines@1"
+        "envelope": "com.acme.lines@1"
       },
       "bytes": "4d415942452039",
       "expect": "reject"
@@ -91,7 +91,7 @@
       "id": "lines/reject-ok-as-request",
       "op": "request",
       "input": {
-        "framing": "com.acme.lines@1"
+        "envelope": "com.acme.lines@1"
       },
       "bytes": "4f4b20372036383639",
       "expect": "reject"
@@ -100,7 +100,7 @@
       "id": "lines/reject-request-as-ok",
       "op": "response",
       "input": {
-        "framing": "com.acme.lines@1"
+        "envelope": "com.acme.lines@1"
       },
       "bytes": "524551203432206772656574207b226172726179223a5b7b22753332223a377d2c7b22737472696e67223a2278227d5d7d",
       "expect": "reject"

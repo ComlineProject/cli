@@ -105,10 +105,10 @@ fn config_line(change: &ConfigChange) -> String {
             "~",
             format!("Changed `wire.format`: {old} {arrow} {new}"),
         ),
-        ConfigChange::WireFramingChanged { old, new } => mark(
+        ConfigChange::WireEnvelopeChanged { old, new } => mark(
             "🔄",
             "~",
-            format!("Changed `wire.framing`: {old} {arrow} {new}"),
+            format!("Changed `wire.envelope`: {old} {arrow} {new}"),
         ),
         ConfigChange::PackageIdChanged { old, new } => mark(
             "🔄",
@@ -215,7 +215,7 @@ fn breaking_line(change: &BreakingChange) -> String {
         BreakingChange::ReorderedFunctions { protocol_name } => mark(
             "🔄",
             "~",
-            format!("Moved functions of `{protocol_name}` (the framing calls them by index)"),
+            format!("Moved functions of `{protocol_name}` (the envelope calls them by index)"),
         ),
         BreakingChange::RenamedProtocol { old_name, new_name } => mark(
             "🔄",

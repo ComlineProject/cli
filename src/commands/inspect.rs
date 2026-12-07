@@ -38,7 +38,7 @@ pub fn run(work_dir: &Path, json: bool) -> Result<()> {
 
     let protocols = inspect::protocols(&context);
     let unchecked = validators_given_up(work_dir, &context);
-    // What the latest build records for `comline@2`: each protocol's line,
+    // What the latest build records for `comline.handshake@2`: each protocol's line,
     // shape hash and functions' "since". None before the first build.
     let facts = latest_facts(work_dir);
     let mut out = anstream::stdout().lock();
@@ -196,13 +196,13 @@ pub fn render(p: &ProtocolSummary, plain: bool) -> String {
     );
     for (key, choice) in [
         ("format", &p.format),
-        ("framing", &p.framing),
+        ("envelope", &p.envelope),
         ("handshake", &p.handshake),
     ] {
         out += &format!(
             "  {key:<10} {:<24} {}\n",
             choice_value(choice),
-            style(DIM, &source(choice.source, key, &p.framing.value))
+            style(DIM, &source(choice.source, key, &p.envelope.value))
         );
     }
     let reason = p.guarantees.iter().find_map(|g| g.reason.as_deref());
@@ -476,16 +476,13 @@ fn choice_value(choice: &Choice) -> String {
     format!("{} ({})", choice.value, params.join(", "))
 }
 
-/// Where a choice came from, for the header. `framing` is the protocol's
-/// framing, which a format it implies is named after.
-fn source(source: Source, key: &str, framing: &str) -> String {
+/// Where a choice came from, for the header. `envelope` is the protocol's
+/// envelope, which a format it implies is named after.
+fn source(source: Source, key: &str, envelope: &str) -> String {
     match source {
         Source::Annotation => format!("from @{key}"),
-        Source::PackageDefault => match key {
-            "handshake" => "from config.idp `handshake`".to_string(),
-            _ => format!("from config.idp `wire.{key}`"),
-        },
+        Source::PackageDefault => format!("from config.idp `wire.{key}`"),
         Source::CoreDefault => "core's default".to_string(),
-        Source::Framing => format!("{}'s format", connections::framing_title(framing)),
+        Source::Envelope => format!("{}'s format", connections::envelope_title(envelope)),
     }
 }

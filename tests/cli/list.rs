@@ -120,13 +120,13 @@ fn shows_what_is_accepted() {
     comline(&project, &["--plain", "deps", "list"])
         .success()
         .stdout(predicate::str::contains(
-            "accepts Billing (schema agreement and encoding agreement)",
+            "accepts Billing (schema agreement and wire agreement)",
         ));
     let assert = comline(&project, &["deps", "list", "--json"]).success();
     let report: serde_json::Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
     assert_eq!(
         report["dependencies"][0]["accept_unverified"],
-        serde_json::json!({ "Billing": ["schema_agreement", "encoding_agreement"] })
+        serde_json::json!({ "Billing": ["schema_agreement", "wire_agreement"] })
     );
 }
 

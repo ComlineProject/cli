@@ -144,10 +144,10 @@ fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bo
         })
         .unwrap_or_default();
 
-    // The encodings the package and its dependencies declare, each with its
-    // suggested mappings: what a target's `encodings` in comline.toml
+    // The wire profiles the package and its dependencies declare, each with its
+    // suggested mappings: what a target's `wire` in comline.toml
     // override, beside the official ones every package sees.
-    let declared_encodings: Vec<ConfigUnit> = config_units
+    let declared_wire: Vec<ConfigUnit> = config_units
         .iter()
         .chain(
             context
@@ -155,7 +155,7 @@ fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bo
                 .iter()
                 .flat_map(|(_, units)| units),
         )
-        .filter(|u| matches!(u, ConfigUnit::Encoding { .. }))
+        .filter(|u| matches!(u, ConfigUnit::WireDeclaration { .. }))
         .cloned()
         .collect();
 
@@ -378,23 +378,23 @@ fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bo
                 async_api: t.async_api,
                 validate_on_decode: t.validate_on_decode,
                 // Filled just below.
-                encodings: Default::default(),
+                wire: Default::default(),
                 facts: None,
                 dependencies: gv.dependencies.clone(),
                 provenance: gv.provenance.clone(),
             };
-            // The type each encoding the package uses maps to in this
+            // The type each wire profile the package uses maps to in this
             // language: comline.toml's mapping, else the declaring package's
             // suggestion. One left with neither is refused here, by name.
-            if let Err(e) = comline_codegen::encodings::fill(
+            if let Err(e) = comline_codegen::wire::fill(
                 &mut request,
-                comline_core::encodings::official::units(),
-                &declared_encodings,
-                &t.encodings,
+                comline_core::wire::official::units(),
+                &declared_wire,
+                &t.wire,
             ) {
                 // A built-in generator's support table is what says why it
                 // can't take this package (TypeScript has no MessagePack
-                // codec, and a tracking link for it); an encoding it has no
+                // codec, and a tracking link for it); a wire profile it has no
                 // mapping for is that same fact, so the table's refusal comes
                 // first, worded as the generator's own.
                 if let Source::Builtin(resolved) = &source {
@@ -407,7 +407,7 @@ fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bo
                 }
                 return Err(miette!("target `{}`: {e}", t.language));
             }
-            // Wire numbers and the rest of `comline@2`'s facts, from the
+            // Wire numbers and the rest of `comline.handshake@2`'s facts, from the
             // package's history: only for a package that needs them.
             request.facts = facts_for(work_dir, &context, &request, &gv.facts)
                 .map_err(|e| miette!("target `{}`: {e}", t.language))?;
@@ -663,8 +663,8 @@ fn gen_version_from_commit(
     })
 }
 
-/// The facts `request` needs, if it needs any: wire numbers for a framing
-/// that calls by number (`datagram@3`), and everything `comline@2` checks.
+/// The facts `request` needs, if it needs any: wire numbers for an envelope
+/// that calls by number (`comline.call@3`), and everything `comline.handshake@2` checks.
 ///
 /// They come from the package's build history, never from the schemas
 /// alone: a build numbers what it adds against the last release, so numbers

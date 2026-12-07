@@ -151,10 +151,10 @@ Examples:
 
     /// Show what each protocol speaks on the wire and which guarantees it keeps
     #[command(long_about = "\
-For each protocol, the format, framing and handshake it resolves to, their \
-parameters, and where each came from: the protocol's own `@framing` or \
-`@handshake`, the package's `wire` or `handshake` in `config.idp`, or core's \
-default. Then every guarantee (schema agreement, encoding agreement, encoding \
+For each protocol, the format, envelope and handshake it resolves to, their \
+parameters, and where each came from: the protocol's own `@envelope` or \
+`@handshake`, the package's `wire.envelope` or `wire.handshake` in `config.idp`, or core's \
+default. Then every guarantee (schema agreement, wire agreement, wire \
 conformance, version honesty), held or given up, with the cause, the \
 `@unverified` reason, and whether it has been accepted. A dependency's \
 protocol is accepted by this package's `accept_unverified`; who accepts this \
@@ -445,11 +445,11 @@ Examples:
         command: DepsCommand,
     },
 
-    /// Run an encoding's implementation against its vectors
+    /// Run a wire profile's implementation against its vectors
     #[command(long_about = "\
-Run an implementation of the package's encodings against the vectors they \
+Run an implementation of the package's wire profiles against the vectors they \
 ship, the way the official runtimes are proven against the official corpus. \
-Each encoding declared under `encodings` in config.idp ships its vectors \
+Each wire profile declared under `declares` in config.idp ships its vectors \
 beside its profile: `profiles/lines.json` has `profiles/lines.vectors.json`, \
 in the conformance corpus's case format.
 
@@ -459,26 +459,26 @@ stdout, exit when stdin ends. It runs once, with a cleared environment, a \
 time limit and an output cap. The report says which profile facts are \
 proven and which cases failed, with byte diffs; the exit code is 1 on any \
 failure. `--json` prints the same report as JSON on stdout instead \
-(`format`, `implementation`, `encodings`, `totals`, `verdict`).
+(`format`, `implementation`, `wire`, `totals`, `verdict`).
 
 `--corpus` runs a copy of ComlineProject/specification (`profiles/`, \
-`vectors/`) instead, for the official encodings.
+`vectors/`) instead, for the official wire profiles.
 
 Examples:
   comline conformance --impl ./target/release/acme-lines-conformance
-  comline conformance --impl \"node conformance.js\" --encoding com.acme.lines@1
-  comline conformance --impl comline-reference --corpus specification --encoding packed@1
+  comline conformance --impl \"node conformance.js\" --wire com.acme.lines@1
+  comline conformance --impl comline-reference --corpus specification --wire comline.packed@1
   comline conformance --impl ./target/release/acme-lines-conformance --json")]
     Conformance {
         /// The implementation's command line: a program and its arguments, split on whitespace
         #[arg(long = "impl", value_name = "COMMAND")]
         implementation: String,
 
-        /// Only this encoding (repeatable); default: every encoding the package declares
+        /// Only this wire profile (repeatable); default: every wire profile the package declares
         #[arg(long, value_name = "NAME")]
-        encoding: Vec<String>,
+        wire: Vec<String>,
 
-        /// Run a runtime-style corpus directory (profiles/, vectors/) instead of the package's encodings
+        /// Run a runtime-style corpus directory (profiles/, vectors/) instead of the package's wire profiles
         #[arg(long, value_name = "DIR")]
         corpus: Option<PathBuf>,
 
@@ -621,7 +621,7 @@ Examples:
     /// Accept what a dependency's `@unverified` protocols give up
     #[command(long_about = "\
 A protocol marked `@unverified` gives up guarantees Comline otherwise gives its \
-peers (a `none` handshake gives up schema and encoding agreement), and a \
+peers (a `none` handshake gives up schema and wire agreement), and a \
 package depending on it has to accept that in its own `config.idp`. What is \
 written is pinned to the chain to each cause: this shows what each protocol \
 gives up, why and through which chains, then writes `accept_unverified` into \

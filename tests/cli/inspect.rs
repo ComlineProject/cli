@@ -18,15 +18,15 @@ fn package(dir: &Path, config: &str, schema: &str) {
     fs::write(dir.join("src/api.ids"), schema).unwrap();
 }
 
-const ALLOW: &str = "settings = { annotations = { unverified = { allowed = true } framing = { allowed = true } } }\n";
+const ALLOW: &str = "settings = { annotations = { unverified = { allowed = true } envelope = { allowed = true } } }\n";
 
 fn shop(temp: &Path) -> std::path::PathBuf {
     let shop = temp.join("shop");
     package(
         &shop,
-        &format!("wire = {{ framing = \"datagram@1\" }}\n{ALLOW}"),
+        &format!("wire = {{ envelope = \"comline.call@1\" }}\n{ALLOW}"),
         "protocol Orders {\n    function place(id: u64) -> bool;\n}\n\n\
-         @framing = { name = \"jsonrpc\", method_names = \"qualified\" }\n\
+         @envelope = { name = \"jsonrpc\", method_names = \"qualified\" }\n\
          @handshake = \"none\"\n\
          @unverified = \"the 2009 gateway can't run a handshake\"\n\
          protocol Legacy {\n    function ping();\n}\n",
@@ -50,19 +50,19 @@ fn shows_each_choice_its_source_and_every_guarantee() {
     let out = String::from_utf8(out).unwrap();
     let expected = "\
 protocol api::Orders (shop)
-  format     packed@1                 core's default
-  framing    datagram                 from config.idp `wire.framing`
-  handshake  comline@1                core's default
+  format     comline.packed@1         core's default
+  envelope   comline.call@1           from config.idp `wire.envelope`
+  handshake  comline.handshake@1      core's default
 
   schema agreement       held
-  encoding agreement     held
-  encoding conformance   held
+  wire agreement     held
+  wire conformance   held
   version honesty        held
   bounded size           held
 
 protocol api::Legacy (shop)
   format     json@1                   JSON-RPC's format
-  framing    jsonrpc (method_names = qualified) from @framing
+  envelope   jsonrpc@1 (method_names = qualified) from @envelope
   handshake  none                     from @handshake
   unverified \"the 2009 gateway can't run a handshake\"
 
@@ -73,14 +73,14 @@ protocol api::Legacy (shop)
               a handshake\"
           ends at: the protocol's `@handshake = \"none\"`
       acceptance: up to each consumer's config.idp
-  encoding agreement     given up
+  wire agreement     given up
       because handshake `none`
       through 1 chain:
           `shop`: acknowledged by protocol `Legacy`: \"the 2009 gateway can't run
               a handshake\"
           ends at: the protocol's `@handshake = \"none\"`
       acceptance: up to each consumer's config.idp
-  encoding conformance   held
+  wire conformance   held
   version honesty        held
   bounded size           held
 ";
@@ -108,10 +108,13 @@ fn json_carries_the_same() {
     let json: serde_json::Value = serde_json::from_slice(&out).unwrap();
     let legacy = &json["protocols"][1];
     assert_eq!(legacy["name"], "Legacy");
-    assert_eq!(legacy["framing"]["source"], "annotation");
-    assert_eq!(legacy["framing"]["params"]["method_names"], "qualified");
-    assert_eq!(legacy["format"]["source"], "framing");
-    assert_eq!(json["protocols"][0]["framing"]["source"], "package_default");
+    assert_eq!(legacy["envelope"]["source"], "annotation");
+    assert_eq!(legacy["envelope"]["params"]["method_names"], "qualified");
+    assert_eq!(legacy["format"]["source"], "envelope");
+    assert_eq!(
+        json["protocols"][0]["envelope"]["source"],
+        "package_default"
+    );
     assert_eq!(json["protocols"][0]["format"]["source"], "core_default");
     let row = &legacy["guarantees"][0];
     assert_eq!(row["guarantee"], "schema_agreement");
@@ -137,7 +140,7 @@ fn a_dependencys_protocol_shows_who_accepted_it() {
     package(
         &app,
         "dependencies = {\n    billing = {\n        path = \"../billing\"\n        \
-         accept_unverified = { Billing = [\"schema_agreement\", \"encoding_agreement\"] }\n    }\n}\n",
+         accept_unverified = { Billing = [\"schema_agreement\", \"wire_agreement\"] }\n    }\n}\n",
         "struct A {\n    x: u32\n}\n",
     );
 

@@ -1,16 +1,16 @@
-//! `comline conformance --impl "<command line>"`: an encoding's
+//! `comline conformance --impl "<command line>"`: a wire profile's
 //! implementation, run against the vectors its package ships, the way the
 //! official runtimes are proven against the official corpus.
 //!
-//! **Where the vectors are:** an encoding declared in `config.idp`'s
-//! `encodings` with `profile = "profiles/lines.json"` ships its vectors
+//! **Where the vectors are:** a wire profile declared in `config.idp`'s
+//! `wire.declares` with `profile = "profiles/lines.json"` ships its vectors
 //! beside the profile, at `profiles/lines.vectors.json`: the profile's path
 //! with `.json` replaced by `.vectors.json`. The file is a corpus vectors
 //! file (`{"feature": ..., "cases": [...]}`), in the conformance spec's case
 //! format (ComlineProject/specification's README). Every
 //! case in it is run, and the profile's `proven_by` names cases in it.
 //!
-//! **The official encodings** (`packed@1`, ...) aren't declared by a package
+//! **The official wire profiles** (`comline.packed@1`, ...) aren't declared by a package
 //! and their vectors live in the specification: `--corpus <dir>` runs a
 //! copy of ComlineProject/specification (`profiles/<name>.json`,
 //! `vectors/*.json`) instead of the package's declarations.
@@ -41,7 +41,7 @@ use crate::commands::{core_err, ensure_project};
 use crate::external::{native, DEFAULT_TIMEOUT};
 use crate::ui;
 
-/// One encoding to prove: its profile and the cases that bear on it.
+/// One wire profile to prove: its profile and the cases that bear on it.
 struct Subject {
     profile: Profile,
     cases: Vec<Case>,
@@ -50,14 +50,14 @@ struct Subject {
 pub fn run(
     work_dir: &Path,
     implementation: &str,
-    encodings: &[String],
+    wire: &[String],
     corpus: Option<&Path>,
     timeout: Option<u64>,
     json: bool,
 ) -> Result<()> {
     let subjects = match corpus {
-        Some(dir) => from_corpus(dir, encodings)?,
-        None => from_package(work_dir, encodings)?,
+        Some(dir) => from_corpus(dir, wire)?,
+        None => from_package(work_dir, wire)?,
     };
     let timeout = timeout.map_or(DEFAULT_TIMEOUT, Duration::from_secs);
 
@@ -92,7 +92,7 @@ pub fn run(
 
     if !json {
         ui::step(format!(
-            "Running `{implementation}` against {} case(s) of {} encoding(s)",
+            "Running `{implementation}` against {} case(s) of {} wire profile(s)",
             all.len(),
             subjects.len()
         ));
@@ -123,7 +123,7 @@ pub fn run(
         ));
     }
     let claimed = |name: &str| {
-        ["formats", "framings", "handshakes"].iter().any(|key| {
+        ["formats", "envelopes", "handshakes"].iter().any(|key| {
             version[key]
                 .as_array()
                 .is_some_and(|names| names.iter().any(|n| n == name))
@@ -141,11 +141,11 @@ pub fn run(
 
     let mut failures = 0;
     if json {
-        let mut encodings = Vec::new();
+        let mut entries = Vec::new();
         for subject in &subjects {
             let (entry, problems) = report_json(subject, &outcomes, claimed(&subject.profile.name));
             failures += problems;
-            encodings.push(entry);
+            entries.push(entry);
         }
         let cases = all.len();
         let passed = all
@@ -158,9 +158,9 @@ pub fn run(
                 "command": implementation,
                 "version": version,
             },
-            "encodings": encodings,
+            "wire": entries,
             "totals": {
-                "encodings": subjects.len(),
+                "wire": subjects.len(),
                 "cases": cases,
                 "passed": passed,
                 "problems": failures,
@@ -181,13 +181,13 @@ pub fn run(
     }
     if !json {
         ui::success(format!(
-            "`{name}` conforms to every encoding it was run against"
+            "`{name}` conforms to every wire profile it was run against"
         ));
     }
     Ok(())
 }
 
-/// One encoding's results as JSON, and its number of problems (counted as
+/// One wire profile's results as JSON, and its number of problems (counted as
 /// [`report`] does).
 fn report_json(
     subject: &Subject,
@@ -269,7 +269,7 @@ fn answers(line: &str, i: usize) -> std::result::Result<Vec<Answer>, String> {
         .collect()
 }
 
-/// Prints one encoding's results; the number of problems.
+/// Prints one wire profile's results; the number of problems.
 fn report(subject: &Subject, outcomes: &BTreeMap<String, Outcome>, claimed: bool) -> usize {
     let profile = &subject.profile;
     let kind = serde_json::to_value(profile.kind()).unwrap_or_default();
@@ -366,7 +366,7 @@ fn executable_names(program: &str) -> Vec<String> {
     names
 }
 
-/// The encodings in a runtime-style corpus: its profiles (all, or those
+/// The wire profiles in a runtime-style corpus: its profiles (all, or those
 /// named), each with the cases of the features its facts are proven from.
 fn from_corpus(dir: &Path, names: &[String]) -> Result<Vec<Subject>> {
     let corpus: Corpus =
@@ -396,7 +396,7 @@ fn from_corpus(dir: &Path, names: &[String]) -> Result<Vec<Subject>> {
         .collect())
 }
 
-/// The encodings the package declares (all, or those named), each with its
+/// The wire profiles the package declares (all, or those named), each with its
 /// profile and the vectors beside it.
 fn from_package(work_dir: &Path, names: &[String]) -> Result<Vec<Subject>> {
     ensure_project(work_dir)?;
@@ -407,7 +407,7 @@ fn from_package(work_dir: &Path, names: &[String]) -> Result<Vec<Subject>> {
         .iter()
         .flatten()
         .filter_map(|unit| match unit {
-            FrozenUnit::Encoding { name, .. } => Some(name.clone()),
+            FrozenUnit::WireDeclaration { name, .. } => Some(name.clone()),
             _ => None,
         })
         .collect();
@@ -416,16 +416,18 @@ fn from_package(work_dir: &Path, names: &[String]) -> Result<Vec<Subject>> {
     let chosen: Vec<String> = if names.is_empty() {
         if declared.is_empty() {
             return Err(miette!(
-                "the package declares no encodings (`encodings` in config.idp); to run an official \
-                 encoding's vectors, pass `--corpus <specification>`"
+                "the package declares no wire profiles (`wire.declares` in config.idp); to run an official \
+                 wire profile's vectors, pass `--corpus <specification>`"
             ));
         }
         declared
     } else {
         for n in names {
             if !declared.contains(n) {
-                let hint = if comline_core::encodings::is_bare(n) {
-                    "; an official encoding's vectors are in the specification: pass \
+                let hint = if comline_core::wire::is_bare(n)
+                    || comline_core::wire::is_official_namespace(n)
+                {
+                    "; an official wire profile's vectors are in the specification: pass \
                      `--corpus <specification>`"
                 } else {
                     ""
@@ -460,7 +462,7 @@ fn from_package(work_dir: &Path, names: &[String]) -> Result<Vec<Subject>> {
         .collect()
 }
 
-/// Where an encoding's vectors are: its profile's path with `.json`
+/// Where a wire profile's vectors are: its profile's path with `.json`
 /// replaced by `.vectors.json` (`profiles/lines.json` →
 /// `profiles/lines.vectors.json`).
 pub fn vectors_beside(profile: &Path) -> PathBuf {
@@ -471,27 +473,35 @@ pub fn vectors_beside(profile: &Path) -> PathBuf {
     profile.with_file_name(format!("{stem}.vectors.json"))
 }
 
-/// Each declared encoding's `profile` path, as `config.idp` writes it. Core
+/// Each declared wire profile's `profile` path, as `config.idp` writes it. Core
 /// has already checked every entry.
 fn profile_paths(config: &Congregation) -> BTreeMap<String, String> {
     let mut paths = BTreeMap::new();
     for top in &config.assignments {
-        if top.value.key.text() != "encodings" {
+        if top.value.key.text() != "wire" {
             continue;
         }
-        let Value::Dictionary(entries) = &top.value.value else {
+        let Value::Dictionary(wire) = &top.value.value else {
             continue;
         };
-        for entry in &entries.assignments {
-            let Value::Dictionary(fields) = &entry.value.value else {
+        for declares in &wire.assignments {
+            if declares.value.key.text() != "declares" {
+                continue;
+            }
+            let Value::Dictionary(entries) = &declares.value.value else {
                 continue;
             };
-            for field in &fields.assignments {
-                if let (Key::Identifier(k), Value::String(s)) =
-                    (&field.value.key, &field.value.value)
-                {
-                    if k.value == "profile" {
-                        paths.insert(entry.value.key.text(), unquote(&s.value));
+            for entry in &entries.assignments {
+                let Value::Dictionary(fields) = &entry.value.value else {
+                    continue;
+                };
+                for field in &fields.assignments {
+                    if let (Key::Identifier(k), Value::String(s)) =
+                        (&field.value.key, &field.value.value)
+                    {
+                        if k.value == "profile" {
+                            paths.insert(entry.value.key.text(), unquote(&s.value));
+                        }
                     }
                 }
             }

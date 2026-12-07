@@ -230,10 +230,10 @@ fn content_that_gives_up_more_needs_it_accepted() {
         after.contains(
             "accept_unverified = {\n            Billing = {\n                \
              schema_agreement = [[\"@handshake = none\"]]\n                \
-             encoding_agreement = [[\"@handshake = none\"]]\n            }\n            \
+             wire_agreement = [[\"@handshake = none\"]]\n            }\n            \
              Ledger = {\n                \
              schema_agreement = [[\"@handshake = none\"]]\n                \
-             encoding_agreement = [[\"@handshake = none\"]]\n            }\n        }"
+             wire_agreement = [[\"@handshake = none\"]]\n            }\n        }"
         ),
         "{after}"
     );

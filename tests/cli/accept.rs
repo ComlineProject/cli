@@ -47,7 +47,7 @@ fn add_shows_what_is_given_up_and_needs_it_accepted() {
         .failure()
         .code(PRECONDITION)
         .stderr(predicate::str::contains(
-            "Billing gives up schema agreement and encoding agreement: \"the 2009 gateway\"",
+            "Billing gives up schema agreement and wire agreement: \"the 2009 gateway\"",
         ))
         .stderr(predicate::str::contains("--accept-unverified"));
     assert_eq!(
@@ -73,7 +73,7 @@ fn add_shows_what_is_given_up_and_needs_it_accepted() {
         after.contains(
             "        accept_unverified = {\n            Billing = {\n                \
              schema_agreement = [[\"@handshake = none\"]]\n                \
-             encoding_agreement = [[\"@handshake = none\"]]\n            }\n        }\n"
+             wire_agreement = [[\"@handshake = none\"]]\n            }\n        }\n"
         ),
         "{after}"
     );
@@ -123,10 +123,10 @@ fn accept_takes_in_what_an_update_gives_up() {
         manifest.contains(
             "accept_unverified = {\n            Billing = {\n                \
              schema_agreement = [[\"@handshake = none\"]]\n                \
-             encoding_agreement = [[\"@handshake = none\"]]\n            }\n            \
+             wire_agreement = [[\"@handshake = none\"]]\n            }\n            \
              Ledger = {\n                \
              schema_agreement = [[\"@handshake = none\"]]\n                \
-             encoding_agreement = [[\"@handshake = none\"]]\n            }\n        }"
+             wire_agreement = [[\"@handshake = none\"]]\n            }\n        }"
         ),
         "{manifest}"
     );
@@ -171,8 +171,8 @@ fn accept_rewrites_a_set_entry_as_pins_for_the_protocol_it_is_run_on() {
     add_to_config(
         &project,
         "dependencies = {\n    billing = {\n        path = \"../billing\"\n        \
-         accept_unverified = { Billing = [\"schema_agreement\", \"encoding_agreement\"] \
-         Ledger = [\"schema_agreement\", \"encoding_agreement\"] }\n    }\n}",
+         accept_unverified = { Billing = [\"schema_agreement\", \"wire_agreement\"] \
+         Ledger = [\"schema_agreement\", \"wire_agreement\"] }\n    }\n}",
     );
     comline(&project, &["check"]).success();
 
@@ -189,12 +189,12 @@ fn accept_rewrites_a_set_entry_as_pins_for_the_protocol_it_is_run_on() {
         manifest.contains(
             "            Billing = {\n                \
              schema_agreement = [[\"@handshake = none\"]]\n                \
-             encoding_agreement = [[\"@handshake = none\"]]\n            }\n"
+             wire_agreement = [[\"@handshake = none\"]]\n            }\n"
         ),
         "{manifest}"
     );
     assert!(
-        manifest.contains("Ledger = [\"schema_agreement\", \"encoding_agreement\"]"),
+        manifest.contains("Ledger = [\"schema_agreement\", \"wire_agreement\"]"),
         "{manifest}"
     );
     comline(&project, &["check"]).success();

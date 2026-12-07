@@ -109,7 +109,7 @@ fn short_hash(hash: &str) -> String {
     }
 }
 
-/// `accepts Billing (schema agreement and encoding agreement)`, or nothing.
+/// `accepts Billing (schema agreement and wire agreement)`, or nothing.
 fn accepted_text(accepted: &BTreeMap<String, Acceptance>) -> String {
     if accepted.is_empty() {
         return String::new();

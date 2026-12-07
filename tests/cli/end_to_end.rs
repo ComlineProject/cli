@@ -60,8 +60,8 @@ fn client_and_provider_over_duplex() {
     let notes_for_svc = notes.clone();
 
     // Provider: the package's `serve` runs the connection handshake
-    // (the connection hash + format and framing names), then serves every
-    // protocol in `Services`, over the package format (`packed@1`).
+    // (the connection hash + format and envelope names), then serves every
+    // protocol in `Services`, over the package format (`comline.packed@1`).
     let provider = thread::spawn(move || {
         serve(provider_side, Services { chat: Svc { notes: notes_for_svc } }).unwrap();
     });

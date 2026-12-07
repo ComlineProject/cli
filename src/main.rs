@@ -258,14 +258,14 @@ fn run(cli: Cli) -> Result<()> {
         } => commands::release::run(&work_dir, version.as_deref(), raise, reason, yes),
         Commands::Conformance {
             implementation,
-            encoding,
+            wire,
             corpus,
             timeout,
             json,
         } => commands::conformance::run(
             &work_dir,
             &implementation,
-            &encoding,
+            &wire,
             corpus.as_deref(),
             timeout,
             json,

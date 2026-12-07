@@ -1,10 +1,12 @@
 congregation acme_lines
 specification_version = 1
 
-encodings = {
-    "com.acme.lines@1" = {
-        kind = "framing"
-        profile = "profiles/lines.json"
+wire = {
+    declares = {
+        "com.acme.lines@1" = {
+            kind = "envelope"
+            profile = "profiles/lines.json"
+        }
     }
 }
 

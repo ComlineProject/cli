@@ -239,7 +239,7 @@ anything.
 
 ```
 $ comline --plain deps list
-billing  path ../billing                                  blake3:4b2c2573d702  accepts Billing (schema agreement and encoding agreement)
+billing  path ../billing                                  blake3:4b2c2573d702  accepts Billing (schema agreement and wire agreement)
 net      git https://github.com/acme/net@9b1d3e7 (1.3.0)  blake3:d476bafdea0f
 scratch  path ../scratch                                  unpinned
 ```
@@ -354,17 +354,17 @@ comline inspect [--json]
 What each protocol speaks on the wire, and which guarantees it keeps. Like
 `check`, it compiles the package and writes nothing to `.comline/`.
 
-For each protocol, a short header names the format, framing and handshake it
+For each protocol, a short header names the format, envelope and handshake it
 resolves to, with their parameters and where each came from:
 
 | Source | Meaning |
 |---|---|
-| `from @framing` / `from @handshake` | the protocol's own annotation |
-| `from config.idp ...` | the package's `wire.format`, `wire.framing` or `handshake` |
-| `core's default` | nothing named one: `packed@1`, `datagram@3`, `comline@2` (`comline@1` on any framing but `datagram@3`) |
-| `JSON-RPC's format` | the framing implies a format (JSON-RPC's is JSON, and the line names the framing by its title) and the package names no format |
+| `from @envelope` / `from @handshake` | the protocol's own annotation |
+| `from config.idp ...` | the package's `wire.format`, `wire.envelope` or `wire.handshake` |
+| `core's default` | nothing named one: `comline.packed@1`, `comline.call@3`, `comline.handshake@2` (`comline.handshake@1` on any envelope but `comline.call@3`) |
+| `JSON-RPC's format` | the envelope implies a format (JSON-RPC's is JSON, and the line names the envelope by its title) and the package names no format |
 
-Then one row per guarantee (schema agreement, encoding agreement, encoding
+Then one row per guarantee (schema agreement, wire agreement, wire
 conformance, version honesty), held or given up. A given-up row says why, and
 whether it has been accepted. A dependency's protocol is accepted by this
 package's `accept_unverified`. Who accepts this package's own protocols isn't
@@ -375,23 +375,23 @@ known here: each consumer does that in its own `config.idp`. A protocol's
 $ comline --plain inspect
 protocol api::Legacy (shop)
   format     json@1                   JSON-RPC's format
-  framing    jsonrpc (method_names = qualified) from @framing
+  envelope   jsonrpc@1 (method_names = qualified) from @envelope
   handshake  none                     from @handshake
   unverified "the 2009 gateway can't run a handshake"
 
   schema agreement       given up
       because handshake `none`
       acceptance: up to each consumer's config.idp
-  encoding agreement     given up
+  wire agreement         given up
       because handshake `none`
       acceptance: up to each consumer's config.idp
-  encoding conformance   held
+  wire conformance       held
   version honesty        held
 ```
 
 The report goes to stdout. `--json` prints the same as JSON, as
 `{ "protocols": [...] }`, with each choice's `source` given as `annotation`,
-`package_default`, `core_default` or `framing`. Each guarantee's `acceptance`
+`package_default`, `core_default` or `envelope`. Each guarantee's `acceptance`
 is `{ "state": "not_needed" | "unknown" | "not_accepted" }`, or
 `{ "state": "accepted", "by": "<package>" }`.
 
@@ -448,7 +448,7 @@ Validate the project, then write generated code for each target. Unlike `build`,
 this **does not** freeze a version or write to `.comline/` — it stops after
 validation.
 
-**Wire numbers.** Protocols on `datagram@3` or `comline@2` (the defaults) need
+**Wire numbers.** Protocols on `comline.call@3` or `comline.handshake@2` (the defaults) need
 the package's facts: each protocol's and function's wire number, its line and
 its "since" versions. When the working tree is what the last build froze,
 `generation` uses that build's facts. Otherwise it works them out as the next
@@ -780,18 +780,20 @@ comline doc open markdown
 ### `comline conformance`
 
 ```
-comline conformance --impl "<command line>" [--encoding <name>]... [--corpus <dir>] [--timeout <secs>]
+comline conformance --impl "<command line>" [--wire <name>]... [--corpus <dir>] [--timeout <secs>]
 ```
 
-Run an implementation of an encoding against its vectors, the way the
+Run an implementation of a wire profile against its vectors, the way the
 official runtimes are proven against the official corpus. A package that
-declares an encoding under `encodings` in `config.idp` ships its vectors
+declares a wire profile under `wire.declares` in `config.idp` ships its vectors
 **beside its profile**: the profile's path with `.json` replaced by
 `.vectors.json`.
 
 ```
-encodings = {
-    "com.acme.lines@1" = { kind = "framing" profile = "profiles/lines.json" }
+wire = {
+    declares = {
+        "com.acme.lines@1" = { kind = "envelope" profile = "profiles/lines.json" }
+    }
 }
 ```
 
@@ -808,7 +810,7 @@ file is run, and each profile fact's `proven_by` names cases in it.
 The implementation is a process speaking the conformance **ops protocol**,
 as `comline-reference` does: newline-delimited JSON requests on stdin, one
 reply line each on stdout, exit 0 when stdin ends. Its `version` reply lists
-the encodings it implements under `formats` and `framings`. It runs once,
+the wire profiles it implements under `formats`, `envelopes` and `handshakes`. It runs once,
 with every question sent up front (a case's questions never depend on the
 answers), under the same rules as an external generator: a cleared
 environment, a time limit (`--timeout`, 60 seconds by default) and a capped
@@ -816,12 +818,12 @@ stdout; its stderr is shown, prefixed with its name. The command line is
 split on whitespace (no shell quoting); a bare program name is looked up on
 `PATH`.
 
-The report, on stderr, gives per encoding the cases that pass, each profile
+The report, on stderr, gives per wire profile the cases that pass, each profile
 fact as proven or not (and why), and each failed case, an encode with a
 byte diff:
 
 ```
-com.acme.lines@1 (framing): 4/5 case(s) pass
+com.acme.lines@1 (envelope): 4/5 case(s) pass
   proven  calls: by_name
 error unproven  errors: by_ordinal — case `lines/error` failed
 error lines/error failed: encodes wrong:
@@ -834,19 +836,19 @@ A failed case, a case the implementation reports as not implemented, or an
 unproven fact makes the exit code `1`.
 
 - `--impl <command line>`: the implementation.
-- `--encoding <name>`: only this encoding (repeatable). Default: every
-  encoding the package declares.
+- `--wire <name>`: only this wire profile (repeatable). Default: every
+  wire profile the package declares.
 - `--corpus <dir>`: run a copy of ComlineProject/specification
   (`profiles/<name>.json`, `vectors/*.json`) instead of the package's
-  declarations: the official encodings (`packed@1`, `datagram@2`, ...),
-  whose vectors live there. Each encoding runs every
+  declarations: the official wire profiles (`comline.packed@1`, `comline.call@2`, ...),
+  whose vectors live there. Each wire profile runs every
   case of the features its profile's facts name.
 - `--timeout <secs>`: how long the implementation may take for all the
   cases together.
 
 ```bash
 comline conformance --impl ./target/release/acme-lines-conformance
-comline conformance --impl comline-reference --corpus ../specification --encoding packed@1
+comline conformance --impl comline-reference --corpus ../specification --wire comline.packed@1
 ```
 
 ### `comline reset`

@@ -519,10 +519,7 @@ mod tests {
     fn both() -> BTreeMap<String, Acceptance> {
         BTreeMap::from([(
             "Billing".to_string(),
-            Acceptance::Set(vec![
-                Guarantee::SchemaAgreement,
-                Guarantee::EncodingAgreement,
-            ]),
+            Acceptance::Set(vec![Guarantee::SchemaAgreement, Guarantee::WireAgreement]),
         )])
     }
 
@@ -541,7 +538,7 @@ mod tests {
     fn a_line_goes_before_the_entrys_closing_brace() {
         check(
             &format!("{HEAD}dependencies = {{\n    billing = {{\n        path = \"../billing\"\n    }}\n    other = {{\n        path = \"../o\"\n    }}\n}}\n"),
-            &format!("{HEAD}dependencies = {{\n    billing = {{\n        path = \"../billing\"\n        accept_unverified = {{ Billing = [\"schema_agreement\", \"encoding_agreement\"] }}\n    }}\n    other = {{\n        path = \"../o\"\n    }}\n}}\n"),
+            &format!("{HEAD}dependencies = {{\n    billing = {{\n        path = \"../billing\"\n        accept_unverified = {{ Billing = [\"schema_agreement\", \"wire_agreement\"] }}\n    }}\n    other = {{\n        path = \"../o\"\n    }}\n}}\n"),
         );
     }
 
@@ -549,7 +546,7 @@ mod tests {
     fn a_one_line_entry_stays_on_one_line() {
         check(
             &format!("{HEAD}dependencies = {{\n    billing = {{ path = \"../billing\" }}\n}}\n"),
-            &format!("{HEAD}dependencies = {{\n    billing = {{ path = \"../billing\" accept_unverified = {{ Billing = [\"schema_agreement\", \"encoding_agreement\"] }} }}\n}}\n"),
+            &format!("{HEAD}dependencies = {{\n    billing = {{ path = \"../billing\" accept_unverified = {{ Billing = [\"schema_agreement\", \"wire_agreement\"] }} }}\n}}\n"),
         );
     }
 
@@ -557,7 +554,7 @@ mod tests {
     fn an_existing_acceptance_is_replaced_in_place() {
         check(
             &format!("{HEAD}dependencies = {{\n    billing = {{\n        accept_unverified = {{ Billing = [\"schema_agreement\"] }} // old\n        path = \"../billing\"\n    }}\n}}\n"),
-            &format!("{HEAD}dependencies = {{\n    billing = {{\n        accept_unverified = {{ Billing = [\"schema_agreement\", \"encoding_agreement\"] }} // old\n        path = \"../billing\"\n    }}\n}}\n"),
+            &format!("{HEAD}dependencies = {{\n    billing = {{\n        accept_unverified = {{ Billing = [\"schema_agreement\", \"wire_agreement\"] }} // old\n        path = \"../billing\"\n    }}\n}}\n"),
         );
     }
 
