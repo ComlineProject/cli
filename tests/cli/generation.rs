@@ -1178,11 +1178,9 @@ fn a_dependencys_envelope_generates_its_mapped_type() {
     };
 
     generate().success();
-    assert!(
-        generated_api(&app).contains("let envelope = acme::LinesEnvelope;"),
-        "{}",
-        generated_api(&app)
-    );
+    let api = generated_api(&app);
+    assert!(api.contains("use acme::LinesEnvelope;\n"), "{api}");
+    assert!(api.contains("let envelope = LinesEnvelope;"), "{api}");
 
     fs::write(
         app.join("comline.toml"),
@@ -1190,7 +1188,9 @@ fn a_dependencys_envelope_generates_its_mapped_type() {
     )
     .unwrap();
     generate().success();
-    assert!(generated_api(&app).contains("let envelope = section::Lines;"));
+    let api = generated_api(&app);
+    assert!(api.contains("use section::Lines;\n"), "{api}");
+    assert!(api.contains("let envelope = Lines;"), "{api}");
 
     fs::write(
         app.join("comline.toml"),
@@ -1201,7 +1201,8 @@ fn a_dependencys_envelope_generates_its_mapped_type() {
     .unwrap();
     generate().success();
     let api = generated_api(&app);
-    assert!(api.contains("let envelope = mine::Lines;"), "{api}");
+    assert!(api.contains("use mine::Lines;\n"), "{api}");
+    assert!(api.contains("let envelope = Lines;"), "{api}");
     assert!(!api.contains("section::Lines"), "{api}");
 }
 
@@ -1413,14 +1414,14 @@ fn call3_and_handshake2_take_their_facts_from_the_last_build() {
     let module = fs::read_to_string(project.join("generated/rust/connection.rs")).unwrap();
     for code in [&never_built, &module] {
         for entry in [
-            "pub const HEADER: c2::HelloHeader<'static> = c2::HelloHeader {",
-            "pub const P_CHAT_CHAT: c2::ProtocolEntry<'static> = c2::ProtocolEntry {",
+            "pub const PACKAGE: per_protocol::PackageFacts<'static> = per_protocol::PackageFacts {",
+            "pub const P_CHAT_CHAT: per_protocol::ProtocolEntry<'static> = per_protocol::ProtocolEntry {",
         ] {
             assert!(code.contains(entry), "missing `{entry}` in:\n{code}");
         }
     }
     assert!(
-        module.contains("newer_consumer: c2::NewerConsumer::Refuse"),
+        module.contains("const HANDSHAKE_PARAMS: &[(&str, &str)] = &[(\"newer_consumer\", \"refuse\")];"),
         "{module}"
     );
 
