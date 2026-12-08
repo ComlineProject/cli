@@ -1,5 +1,8 @@
 //! `comline deps add` — declare a dependency in `config.idp`, resolved and pinned.
 //!
+//! The entry is named by the dependency itself, the `congregation` in its own
+//! `config.idp`: that's the namespace its schemas are imported under.
+//!
 //! The dependency is resolved first, the way `comline check` resolves it (a
 //! git pin is fetched into `.comline/deps-cache/`, then compiled), so an entry
 //! that wouldn't resolve is never written. Its entry then goes into
@@ -54,39 +57,14 @@ impl Source {
     }
 }
 
-pub fn run(
-    work_dir: &Path,
-    name: &str,
-    source: Source,
-    pin: bool,
-    accept_unverified: bool,
-) -> Result<()> {
+pub fn run(work_dir: &Path, source: Source, pin: bool, accept_unverified: bool) -> Result<()> {
     ensure_project(work_dir)?;
-    if !is_identifier(name) {
-        return Err(miette::miette!(
-            "`{name}` can't name a dependency: it's imported as `use {name}::…`, so it must be \
-             an identifier (letters, digits and `_`, not starting with a digit)"
-        ));
-    }
 
     let manifest_path = work_dir.join("config.idp");
     let manifest = std::fs::read_to_string(&manifest_path)
         .into_diagnostic()
         .wrap_err("failed to read config.idp")?;
     let declared = declared_dependencies(&manifest)?;
-    if declared.iter().any(|d| d.name == name) {
-        return Err(miette::miette!(
-            "`{name}` is already a dependency in config.idp"
-        ));
-    }
-    // A dependency's schemas merge in under its name, next to the package's own.
-    let schemas = work_dir.join(SCHEMAS_DIR);
-    if schemas.join(format!("{name}.ids")).exists() || schemas.join(name).is_dir() {
-        return Err(miette::miette!(
-            "this package already has a `{name}` namespace in {SCHEMAS_DIR}/; pick another name, \
-             or `use {name}::…` would mean both"
-        ));
-    }
 
     if let Source::Path(dir) = &source {
         if !work_dir.join(dir).join("config.idp").exists() {
@@ -99,7 +77,12 @@ pub fn run(
     }
 
     let mut dependency = DependencyConfig {
-        name: name.to_string(),
+        // The package's own name, known once it's on disk: a git one is named
+        // by its URI until it's fetched.
+        name: match &source {
+            Source::Path(dir) => package_name(&work_dir.join(dir))?,
+            Source::Git { uri, .. } => uri.clone(),
+        },
         accept_unverified: Default::default(),
         source: match &source {
             Source::Path(dir) => DependencySource::Path {
@@ -118,10 +101,16 @@ pub fn run(
             },
         },
     };
+    if let Source::Path(_) = source {
+        check_name(work_dir, &declared, &dependency.name)?;
+    }
     // Before fetching anything: the entry has to be writable.
     entry_fields(&dependency)?;
 
-    ui::step(format!("Resolving dependency '{name}'"));
+    ui::step(match &source {
+        Source::Path(_) => format!("Resolving dependency '{}'", dependency.name),
+        Source::Git { uri, .. } => format!("Resolving dependency at {uri}"),
+    });
 
     let spinner = ui::spinner(match source {
         Source::Path(_) => "compiling",
@@ -137,6 +126,25 @@ pub fn run(
     let mut resolved = resolve(&dependency);
 
     ui::finish_spinner(spinner);
+
+    // Fetched: now it has a name. Its resolution doesn't depend on it.
+    if let Source::Git { .. } = source {
+        let checkout = dependency
+            .package_dir(work_dir)
+            .filter(|dir| dir.join("config.idp").exists());
+        let Some(checkout) = checkout else {
+            return Err(match resolved {
+                Err(e) => core_err("couldn't resolve the dependency", e),
+                Ok(_) => {
+                    miette::miette!("the fetched commit isn't a Comline package (no config.idp)")
+                }
+            });
+        };
+        dependency.name = package_name(&checkout)?;
+        check_name(work_dir, &declared, &dependency.name)?;
+    }
+    let name = dependency.name.clone();
+    let name = name.as_str();
 
     // A dependency with `@unverified` protocols resolves only once they're
     // accepted: show what they give up and ask, then try again.
@@ -202,6 +210,39 @@ pub fn run(
         ui::detail(format!("fetched into {}", resolved.resolved_path.display()));
     }
     ui::detail(format!("import its schemas as `use {name}::…`"));
+    Ok(())
+}
+
+/// The name the package at `dir` declares (`congregation NAME`), which it's
+/// imported under.
+fn package_name(dir: &Path) -> Result<String> {
+    let manifest = std::fs::read_to_string(dir.join("config.idp"))
+        .into_diagnostic()
+        .wrap_err_with(|| format!("failed to read {}", dir.join("config.idp").display()))?;
+    let congregation = config_grammar::parse(&manifest).map_err(|_| {
+        miette::miette!(
+            "{} doesn't parse, so the dependency's name can't be read from it",
+            dir.join("config.idp").display()
+        )
+    })?;
+    Ok(congregation.name.value)
+}
+
+/// That a dependency called `name` can be added next to what's declared.
+fn check_name(work_dir: &Path, declared: &[DependencyConfig], name: &str) -> Result<()> {
+    if declared.iter().any(|d| d.name == name) {
+        return Err(miette::miette!(
+            "`{name}` is already a dependency in config.idp"
+        ));
+    }
+    // A dependency's schemas merge in under its name, next to the package's own.
+    let schemas = work_dir.join(SCHEMAS_DIR);
+    if schemas.join(format!("{name}.ids")).exists() || schemas.join(name).is_dir() {
+        return Err(miette::miette!(
+            "this package already has a `{name}` namespace in {SCHEMAS_DIR}/, and the \
+             dependency is named `{name}` (its `congregation`), so `use {name}::…` would mean both"
+        ));
+    }
     Ok(())
 }
 
@@ -508,11 +549,6 @@ fn verify(
     }
 }
 
-fn is_identifier(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -608,15 +644,6 @@ mod tests {
             };
             let updated = with_dependency(&manifest, "shared", &entry_fields(&dependency).unwrap());
             assert_eq!(verify(&updated, &before, &dependency), Ok(()), "{updated}");
-        }
-    }
-
-    #[test]
-    fn names_must_be_identifiers() {
-        assert!(is_identifier("shared_types"));
-        assert!(is_identifier("_x1"));
-        for bad in ["shared-types", "1st", "", "a::b", "naïve"] {
-            assert!(!is_identifier(bad), "{bad}");
         }
     }
 }

@@ -153,12 +153,14 @@ comline new my-api --git
 ### `comline deps add`
 
 ```
-comline deps add <name> <dir> [--no-hash]
-comline deps add <name> --git <uri> --commit <sha> --version <version> [--no-hash]
+comline deps add <dir> [--no-hash]
+comline deps add --git <uri> --commit <sha> --version <version> [--no-hash]
 ```
 
-Declare another Comline package as a dependency, imported under `<name>`:
-`use <name>::models::Thing`. It is resolved first, the way `check` resolves it,
+Declare another Comline package as a dependency. It is named by its own
+`config.idp`: a package that declares `congregation shared_types` is added as
+`shared_types` and imported as `use shared_types::models::Thing` (a git one is
+fetched before its name is known). It is resolved first, the way `check` resolves it,
 so an entry that wouldn't resolve is never written:
 
 - `<dir>` — a package on disk, relative to this package's directory (written to
@@ -176,13 +178,13 @@ dependency changes later, `check` and `build` fail until the pin is updated.
   on).
 
 ```bash
-comline deps add shared_types ../shared-types
-comline deps add net --git https://github.com/acme/net --commit 4f2c9e1 --version 1.2.0
+comline deps add ../shared-types
+comline deps add --git https://github.com/acme/net --commit 4f2c9e1 --version 1.2.0
 ```
 
 Exit `0` once added, `1` if the dependency doesn't resolve or can't be added
-(the name is already declared, isn't an identifier, or is already one of this
-package's own namespaces), `2` if the directory is not a Comline project.
+(its name is already declared, or is already one of this package's own
+namespaces), `2` if the directory is not a Comline project.
 
 ### `comline deps pin`
 

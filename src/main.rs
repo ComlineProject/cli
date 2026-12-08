@@ -221,7 +221,6 @@ fn run(cli: Cli) -> Result<()> {
         Commands::New { name, git } => commands::new::run(&work_dir, &name, git),
         Commands::Deps { command } => match command {
             DepsCommand::Add {
-                name,
                 dir,
                 git,
                 commit,
@@ -230,7 +229,7 @@ fn run(cli: Cli) -> Result<()> {
                 accept_unverified,
             } => {
                 let source = commands::add::Source::from_args(dir, git, commit, version)?;
-                commands::add::run(&work_dir, &name, source, !no_hash, accept_unverified)
+                commands::add::run(&work_dir, source, !no_hash, accept_unverified)
             }
             DepsCommand::Accept { target, yes } => commands::accept::run(&work_dir, &target, yes),
             DepsCommand::Pin {

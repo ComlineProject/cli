@@ -43,7 +43,7 @@ fn add_shows_what_is_given_up_and_needs_it_accepted() {
     let before = fs::read_to_string(project.join("config.idp")).unwrap();
 
     // No terminal to ask: refused, with what it gives up and the way through.
-    comline(&project, &["deps", "add", "billing", "../billing"])
+    comline(&project, &["deps", "add", "../billing"])
         .failure()
         .code(PRECONDITION)
         .stderr(predicate::str::contains(
@@ -57,13 +57,7 @@ fn add_shows_what_is_given_up_and_needs_it_accepted() {
 
     comline(
         &project,
-        &[
-            "deps",
-            "add",
-            "billing",
-            "../billing",
-            "--accept-unverified",
-        ],
+        &["deps", "add", "../billing", "--accept-unverified"],
     )
     .success()
     .stderr(predicate::str::contains("Added billing to config.idp"));
@@ -91,7 +85,6 @@ fn accept_takes_in_what_an_update_gives_up() {
         &[
             "deps",
             "add",
-            "billing",
             "../billing",
             "--no-hash",
             "--accept-unverified",
@@ -144,13 +137,7 @@ fn accept_refuses_what_it_cant_find() {
     write_unverified_package(&temp.path().join("billing"), &["Billing"]);
     comline(
         &project,
-        &[
-            "deps",
-            "add",
-            "billing",
-            "../billing",
-            "--accept-unverified",
-        ],
+        &["deps", "add", "../billing", "--accept-unverified"],
     )
     .success();
 
@@ -267,14 +254,7 @@ fn a_new_cause_behind_an_accepted_guarantee_is_shown_as_a_chain_before_it_is_wri
 
     comline(
         &project,
-        &[
-            "deps",
-            "add",
-            "c",
-            "../c",
-            "--no-hash",
-            "--accept-unverified",
-        ],
+        &["deps", "add", "../c", "--no-hash", "--accept-unverified"],
     )
     .success()
     .stderr(predicate::str::contains("Orders gives up bounded size"))
@@ -342,14 +322,7 @@ fn a_chain_that_is_no_longer_given_up_is_dropped_when_the_protocol_is_accepted_a
     write_chain_packages(temp.path(), true);
     comline(
         &project,
-        &[
-            "deps",
-            "add",
-            "c",
-            "../c",
-            "--no-hash",
-            "--accept-unverified",
-        ],
+        &["deps", "add", "../c", "--no-hash", "--accept-unverified"],
     )
     .success();
 

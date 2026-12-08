@@ -14,7 +14,7 @@ fn comline(project: &std::path::Path, args: &[&str]) -> assert_cmd::assert::Asse
 fn removes_an_unused_dependency() {
     let temp = tempfile::tempdir().unwrap();
     let project = project_with_sibling(temp.path());
-    comline(&project, &["deps", "add", "shared", "../shared"]).success();
+    comline(&project, &["deps", "add", "../shared"]).success();
     let with_it = fs::read_to_string(project.join("config.idp")).unwrap();
     assert!(with_it.contains("shared = {"), "{with_it}");
 
@@ -34,8 +34,8 @@ fn only_its_own_entry_goes() {
     let temp = tempfile::tempdir().unwrap();
     let project = project_with_sibling(temp.path());
     write_package(&temp.path().join("extra"), "extra");
-    comline(&project, &["deps", "add", "shared", "../shared"]).success();
-    comline(&project, &["deps", "add", "extra", "../extra"]).success();
+    comline(&project, &["deps", "add", "../shared"]).success();
+    comline(&project, &["deps", "add", "../extra"]).success();
     let config = fs::read_to_string(project.join("config.idp")).unwrap();
     let extra_entry = config.split_once("    extra = {").unwrap().1;
 
@@ -56,7 +56,7 @@ fn only_its_own_entry_goes() {
 fn refuses_one_a_schema_still_imports_and_names_the_use() {
     let temp = tempfile::tempdir().unwrap();
     let project = project_with_sibling(temp.path());
-    comline(&project, &["deps", "add", "shared", "../shared"]).success();
+    comline(&project, &["deps", "add", "../shared"]).success();
     uses_thing_from(&project, "shared");
     let before = fs::read_to_string(project.join("config.idp")).unwrap();
 
@@ -85,7 +85,7 @@ fn refuses_one_a_schema_still_imports_and_names_the_use() {
 fn every_use_is_listed_with_its_file_and_line() {
     let temp = tempfile::tempdir().unwrap();
     let project = project_with_sibling(temp.path());
-    comline(&project, &["deps", "add", "shared", "../shared"]).success();
+    comline(&project, &["deps", "add", "../shared"]).success();
     fs::create_dir_all(project.join("src/nested")).unwrap();
     fs::write(
         project.join("src/holder.ids"),
@@ -116,7 +116,7 @@ fn every_use_is_listed_with_its_file_and_line() {
 fn dry_run_writes_nothing() {
     let temp = tempfile::tempdir().unwrap();
     let project = project_with_sibling(temp.path());
-    comline(&project, &["deps", "add", "shared", "../shared"]).success();
+    comline(&project, &["deps", "add", "../shared"]).success();
     let before = fs::read_to_string(project.join("config.idp")).unwrap();
 
     comline(&project, &["deps", "remove", "shared", "--dry-run"])
@@ -143,7 +143,7 @@ fn an_unknown_name_lists_the_declared_dependencies() {
             "`shared` isn't a dependency in config.idp; it declares none",
         ));
 
-    comline(&project, &["deps", "add", "shared", "../shared"]).success();
+    comline(&project, &["deps", "add", "../shared"]).success();
     let before = fs::read_to_string(project.join("config.idp")).unwrap();
     comline(&project, &["deps", "remove", "nope"])
         .failure()
