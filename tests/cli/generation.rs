@@ -1421,7 +1421,9 @@ fn call3_and_handshake2_take_their_facts_from_the_last_build() {
         }
     }
     assert!(
-        module.contains("const HANDSHAKE_PARAMS: &[(&str, &str)] = &[(\"newer_consumer\", \"refuse\")];"),
+        module.contains(
+            "const HANDSHAKE_PARAMS: &[(&str, &str)] = &[(\"newer_consumer\", \"refuse\")];"
+        ),
         "{module}"
     );
 
