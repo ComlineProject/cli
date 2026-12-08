@@ -435,7 +435,7 @@ one depends on, recorded in `config.idp`'s `dependencies` block. The commands th
 write change only the affected entry; the rest of `config.idp` is left as written.
 
 Examples:
-  comline deps add shared_types ../shared-types
+  comline deps add ../shared-types
   comline deps accept billing
   comline deps pin shared_types
   comline deps list
@@ -576,19 +576,18 @@ goes into `config.idp`'s `dependencies` block, with `hash` pinned to the content
 just compiled: if the dependency changes later, the build fails until the pin is \
 updated. The rest of `config.idp` is left as written.
 
-Its schemas are imported under NAME: `use NAME::models::Thing`.
+It is named by its own `config.idp` (`congregation shared_types`), and its \
+schemas are imported under that name: `use shared_types::models::Thing`. A git \
+dependency is fetched before its name is known.
 
 If it has `@unverified` protocols, what each gives up is shown and, on a \
 terminal, you are asked to accept it (see `comline deps accept`); otherwise pass \
 `--accept-unverified`. Nothing is written unless it's accepted.
 
 Examples:
-  comline deps add shared_types ../shared-types
-  comline deps add net --git https://github.com/acme/net --commit 4f2c9e1 --version 1.2.0")]
+  comline deps add ../shared-types
+  comline deps add --git https://github.com/acme/net --commit 4f2c9e1 --version 1.2.0")]
     Add {
-        /// Name to import it under (`use <NAME>::...`)
-        name: String,
-
         /// A package on disk, relative to this package's directory
         #[arg(
             value_name = "DIR",

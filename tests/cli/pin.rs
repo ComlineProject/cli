@@ -34,7 +34,7 @@ fn pinned(config: &str) -> String {
 fn a_changed_dependency_is_repinned_and_the_build_passes_again() {
     let temp = tempfile::tempdir().unwrap();
     let project = project_with_sibling(temp.path());
-    comline(&project, &["deps", "add", "shared", "../shared"]).success();
+    comline(&project, &["deps", "add", "../shared"]).success();
     uses_thing_from(&project, "shared");
     comline(&project, &["check"]).success();
     let before = config(&project);
@@ -62,7 +62,7 @@ fn a_changed_dependency_is_repinned_and_the_build_passes_again() {
 fn it_is_a_no_op_when_the_content_is_unchanged() {
     let temp = tempfile::tempdir().unwrap();
     let project = project_with_sibling(temp.path());
-    comline(&project, &["deps", "add", "shared", "../shared"]).success();
+    comline(&project, &["deps", "add", "../shared"]).success();
     let before = config(&project);
 
     comline(&project, &["deps", "pin", "shared"])
@@ -77,11 +77,7 @@ fn it_is_a_no_op_when_the_content_is_unchanged() {
 fn an_entry_without_a_hash_gains_one() {
     let temp = tempfile::tempdir().unwrap();
     let project = project_with_sibling(temp.path());
-    comline(
-        &project,
-        &["deps", "add", "shared", "../shared", "--no-hash"],
-    )
-    .success();
+    comline(&project, &["deps", "add", "../shared", "--no-hash"]).success();
     assert!(!config(&project).contains("hash ="));
 
     comline(&project, &["deps", "pin", "shared"])
@@ -106,7 +102,7 @@ fn an_entry_without_a_hash_gains_one() {
 fn a_dependency_that_doesnt_resolve_is_never_pinned() {
     let temp = tempfile::tempdir().unwrap();
     let project = project_with_sibling(temp.path());
-    comline(&project, &["deps", "add", "shared", "../shared"]).success();
+    comline(&project, &["deps", "add", "../shared"]).success();
     let before = config(&project);
 
     fs::write(temp.path().join("shared/src/models.ids"), "struct Broken {").unwrap();
@@ -127,7 +123,7 @@ fn a_dependency_that_doesnt_resolve_is_never_pinned() {
 fn it_refuses_what_it_cant_pin_and_leaves_config_idp_alone() {
     let temp = tempfile::tempdir().unwrap();
     let project = project_with_sibling(temp.path());
-    comline(&project, &["deps", "add", "shared", "../shared"]).success();
+    comline(&project, &["deps", "add", "../shared"]).success();
     let before = config(&project);
 
     for (args, code, message) in [
@@ -199,13 +195,7 @@ fn content_that_gives_up_more_needs_it_accepted() {
     write_unverified_package(&billing, &["Billing"]);
     comline(
         &project,
-        &[
-            "deps",
-            "add",
-            "billing",
-            "../billing",
-            "--accept-unverified",
-        ],
+        &["deps", "add", "../billing", "--accept-unverified"],
     )
     .success();
 
@@ -290,7 +280,6 @@ fn a_git_dependency_moves_to_another_commit() {
         &[
             "deps",
             "add",
-            "net",
             "--git",
             &uri,
             "--commit",

@@ -20,7 +20,7 @@ fn adds_a_path_dependency_pinned_and_importable() {
 
     comline_cmd()
         .current_dir(&project)
-        .args(["deps", "add", "shared", "../shared"])
+        .args(["deps", "add", "../shared"])
         .assert()
         .success()
         .stderr(predicate::str::contains("Added shared to config.idp"))
@@ -49,13 +49,35 @@ fn adds_a_path_dependency_pinned_and_importable() {
 }
 
 #[test]
+fn the_name_is_the_packages_own_not_its_directorys() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = fixture_project(temp.path());
+    write_package(&temp.path().join("shared-types"), "shared_types");
+
+    comline_cmd()
+        .current_dir(&project)
+        .args(["deps", "add", "../shared-types"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("Added shared_types to config.idp"));
+
+    let config = fs::read_to_string(project.join("config.idp")).unwrap();
+    assert!(
+        config.contains("    shared_types = {\n        path = \"../shared-types\"\n"),
+        "{config}"
+    );
+    uses_thing_from(&project, "shared_types");
+    check(&project).success();
+}
+
+#[test]
 fn no_hash_leaves_it_unpinned() {
     let temp = tempfile::tempdir().unwrap();
     let project = project_with_sibling(temp.path());
 
     comline_cmd()
         .current_dir(&project)
-        .args(["deps", "add", "shared", "../shared", "--no-hash"])
+        .args(["deps", "add", "../shared", "--no-hash"])
         .assert()
         .success()
         .stderr(predicate::str::contains("not pinned"));
@@ -78,27 +100,24 @@ fn refuses_what_it_cant_add_and_leaves_config_idp_alone() {
     let project = project_with_sibling(temp.path());
     comline_cmd()
         .current_dir(&project)
-        .args(["deps", "add", "shared", "../shared"])
+        .args(["deps", "add", "../shared"])
         .assert()
         .success();
+    // Named `other`, like the fixture's own `src/other.ids`.
+    write_package(&temp.path().join("other"), "other");
     let before = fs::read_to_string(project.join("config.idp")).unwrap();
 
     for (args, message) in [
         (
-            vec!["deps", "add", "shared", "../shared"],
+            vec!["deps", "add", "../shared"],
             "`shared` is already a dependency",
         ),
         (
-            vec!["deps", "add", "elsewhere", "../nowhere"],
+            vec!["deps", "add", "../nowhere"],
             "`../nowhere` isn't a Comline package",
         ),
         (
-            vec!["deps", "add", "shared-types", "../shared"],
-            "must be an identifier",
-        ),
-        // The fixture's own `src/other.ids`.
-        (
-            vec!["deps", "add", "other", "../shared"],
+            vec!["deps", "add", "../other"],
             "already has a `other` namespace",
         ),
     ] {
@@ -126,7 +145,7 @@ fn a_package_that_doesnt_compile_isnt_added() {
 
     comline_cmd()
         .current_dir(&project)
-        .args(["deps", "add", "shared", "../shared"])
+        .args(["deps", "add", "../shared"])
         .assert()
         .failure()
         .stderr(predicate::str::contains("couldn't resolve the dependency"));
@@ -143,7 +162,7 @@ fn git_needs_a_commit_and_a_version() {
 
     comline_cmd()
         .current_dir(&project)
-        .args(["deps", "add", "net", "--git", "https://example.test/net"])
+        .args(["deps", "add", "--git", "https://example.test/net"])
         .assert()
         .failure()
         .code(2)
@@ -176,7 +195,8 @@ fn git(dir: &Path, args: &[&str]) -> String {
 fn adds_a_git_dependency_at_a_pinned_commit() {
     let temp = tempfile::tempdir().unwrap();
     let project = fixture_project(temp.path());
-    let repo = temp.path().join("net");
+    // Named by its `config.idp`, not by the repository.
+    let repo = temp.path().join("net-repo");
     write_package(&repo, "net");
     git(&repo, &["init", "--quiet"]);
     git(&repo, &["add", "."]);
@@ -195,7 +215,6 @@ fn adds_a_git_dependency_at_a_pinned_commit() {
         .args([
             "deps",
             "add",
-            "net",
             "--git",
             &uri,
             "--commit",

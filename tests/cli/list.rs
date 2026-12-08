@@ -15,12 +15,8 @@ fn lists_a_path_dependency_pinned_and_unpinned() {
     let temp = tempfile::tempdir().unwrap();
     let project = project_with_sibling(temp.path());
     write_package(&temp.path().join("scratch"), "scratch");
-    comline(&project, &["deps", "add", "shared", "../shared"]).success();
-    comline(
-        &project,
-        &["deps", "add", "scratch", "../scratch", "--no-hash"],
-    )
-    .success();
+    comline(&project, &["deps", "add", "../shared"]).success();
+    comline(&project, &["deps", "add", "../scratch", "--no-hash"]).success();
     let config = fs::read_to_string(project.join("config.idp")).unwrap();
     let hash = config
         .split_once("hash = \"blake3:")
@@ -47,12 +43,8 @@ fn json_has_every_dependency_in_full() {
     let temp = tempfile::tempdir().unwrap();
     let project = project_with_sibling(temp.path());
     write_package(&temp.path().join("scratch"), "scratch");
-    comline(&project, &["deps", "add", "shared", "../shared"]).success();
-    comline(
-        &project,
-        &["deps", "add", "scratch", "../scratch", "--no-hash"],
-    )
-    .success();
+    comline(&project, &["deps", "add", "../shared"]).success();
+    comline(&project, &["deps", "add", "../scratch", "--no-hash"]).success();
     let config = fs::read_to_string(project.join("config.idp")).unwrap();
     let hash = format!(
         "blake3:{}",
@@ -107,13 +99,7 @@ fn shows_what_is_accepted() {
     .unwrap();
     comline(
         &project,
-        &[
-            "deps",
-            "add",
-            "billing",
-            "../billing",
-            "--accept-unverified",
-        ],
+        &["deps", "add", "../billing", "--accept-unverified"],
     )
     .success();
 
@@ -134,7 +120,7 @@ fn shows_what_is_accepted() {
 fn only_reads_config_idp() {
     let temp = tempfile::tempdir().unwrap();
     let project = project_with_sibling(temp.path());
-    comline(&project, &["deps", "add", "shared", "../shared"]).success();
+    comline(&project, &["deps", "add", "../shared"]).success();
     // The dependency is gone, and its pin stale: listing says what the file says.
     fs::remove_dir_all(temp.path().join("shared")).unwrap();
     let _ = fs::remove_dir_all(project.join(".comline"));
