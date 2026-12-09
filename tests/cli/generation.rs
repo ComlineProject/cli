@@ -1639,3 +1639,156 @@ fn a_built_versions_nested_protocol_finds_its_facts_too() {
         .join("generated/typescript/0.1.0/chat/admin.ts")
         .exists());
 }
+
+// -------- dependencies linked as their own crates (generation#175) --------
+
+/// A package `app` → `shared` → `base`: `shared`'s `Point` holds `base`'s
+/// `Coord`, and `app`'s `Drawing` holds a `Point`. Returns `app`'s directory,
+/// declaring Rust and TypeScript.
+fn app_with_a_chain_of_dependencies(root: &std::path::Path) -> std::path::PathBuf {
+    for (name, schema, file) in [
+        ("base", "struct Coord {\n    v: u32\n}\n", "units.ids"),
+        (
+            "shared",
+            "use base::units::Coord\n\nstruct Point {\n    c: Coord\n}\n",
+            "geo.ids",
+        ),
+    ] {
+        comline_cmd()
+            .current_dir(root)
+            .args(["new", name])
+            .assert()
+            .success();
+        let src = root.join(name).join("src");
+        for entry in fs::read_dir(&src).unwrap() {
+            fs::remove_file(entry.unwrap().path()).unwrap();
+        }
+        fs::write(src.join(file), schema).unwrap();
+    }
+    add_to_config(
+        &root.join("shared"),
+        "dependencies = {\n    base = { path = \"../base\" }\n}",
+    );
+
+    let app = fixture_project(root);
+    let config = fs::read_to_string(app.join("config.idp")).unwrap().replace(
+        "rust#1.85.0 = {}",
+        "rust#1.85.0 = {}\n        typescript#5.0 = {}",
+    );
+    fs::write(app.join("config.idp"), config).unwrap();
+    add_to_config(
+        &app,
+        "dependencies = {\n    shared = { path = \"../shared\" }\n}",
+    );
+    fs::write(
+        app.join("src/drawing.ids"),
+        "use shared::geo::Point\n\nstruct Drawing {\n    at: Point\n}\n",
+    )
+    .unwrap();
+    app
+}
+
+/// Linked, each dependency is a crate of its own under `deps/`, its own
+/// dependencies' beside it, and the package's crate depends on it by path
+/// and names its types from it.
+#[test]
+fn linked_dependencies_are_generated_as_crates_of_their_own() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = app_with_a_chain_of_dependencies(temp.path());
+
+    comline_cmd()
+        .current_dir(&app)
+        .args([
+            "generation",
+            "--target",
+            "rust",
+            "--mode",
+            "lib",
+            "--dependencies",
+            "link",
+        ])
+        .assert()
+        .success();
+
+    let rust = app.join("generated/rust");
+    let read =
+        |path: &str| fs::read_to_string(rust.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
+    assert!(
+        read("Cargo.toml").contains("shared = { path = \"deps/shared\" }"),
+        "{}",
+        read("Cargo.toml")
+    );
+    assert!(
+        read("src/drawing.rs").contains("pub at: ::shared::geo::Point,"),
+        "{}",
+        read("src/drawing.rs")
+    );
+    assert!(
+        !rust.join("src/shared").exists(),
+        "a linked dependency isn't inlined too"
+    );
+
+    assert!(
+        read("deps/shared/Cargo.toml").contains("base = { path = \"../base\" }"),
+        "{}",
+        read("deps/shared/Cargo.toml")
+    );
+    assert!(
+        read("deps/shared/src/geo.rs").contains("pub c: ::base::units::Coord,"),
+        "{}",
+        read("deps/shared/src/geo.rs")
+    );
+    assert!(read("deps/base/src/units.rs").contains("pub struct Coord"));
+}
+
+/// Pointed at a crate of its own, a dependency is linked to it rather than
+/// generated: the manifest names it, from the crate's root.
+#[test]
+fn a_linked_dependency_can_be_a_crate_given_in_comline_toml() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = app_with_a_chain_of_dependencies(temp.path());
+    fs::write(
+        app.join("comline.toml"),
+        "[[generate.target]]\nlanguage = \"rust\"\nmode = \"lib\"\ndependencies = \"link\"\n\n\
+         [generate.target.dependency.shared]\npackage = \"shared-rs\"\npath = \"../shared-rs\"\n",
+    )
+    .unwrap();
+
+    comline_cmd()
+        .current_dir(&app)
+        .args(["generation", "--target", "rust"])
+        .assert()
+        .success();
+
+    let cargo = fs::read_to_string(app.join("generated/rust/Cargo.toml")).unwrap();
+    assert!(
+        cargo.contains("shared = { package = \"shared-rs\", path = \"../../../shared-rs\" }"),
+        "{cargo}"
+    );
+    assert!(
+        !app.join("generated/rust/deps").exists(),
+        "a given crate isn't generated"
+    );
+}
+
+/// A generator that can't link refuses, and leaves no dependency crate
+/// written either.
+#[test]
+fn a_generator_that_cant_link_refuses_before_anything_is_written() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = app_with_a_chain_of_dependencies(temp.path());
+
+    comline_cmd()
+        .current_dir(&app)
+        .args([
+            "generation",
+            "--target",
+            "typescript",
+            "--dependencies",
+            "link",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("linked dependencies"));
+    assert!(!app.join("generated").exists());
+}

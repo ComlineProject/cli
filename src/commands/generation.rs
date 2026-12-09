@@ -13,24 +13,28 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::commands::{core_err, ensure_project};
+use crate::commands::{accept, core_err, ensure_project};
 use crate::external::{self, External};
 use crate::gen_config::Destination;
 use crate::lang_targets::{self, TargetError};
 use crate::{history, ui, watch};
 
 use comline_codegen::config::{
-    self as gen_config, ComlineToml, DeclaredLang, Overrides, VersionSpec,
+    self as gen_config, ComlineToml, DeclaredLang, DependencySource, Overrides, VersionSpec,
 };
 use comline_codegen::docs::{self, Topic};
 use comline_codegen::protocol::{Description, Provenance, TargetLanguage};
 use comline_codegen::versions::LangVersion;
 use comline_codegen::{
-    checks, features, GenerateRequest, Mode, PackageMeta, Registry, Resolved, Unresolved,
+    checks, features, GenerateRequest, LinkedPackage, Mode, PackageMeta, PackageSource, Registry,
+    Resolved, Unresolved,
 };
 use comline_core::diagnostics::{Diagnostic, Severity};
 use comline_core::package::build::{self, cas::ObjectStore};
+use comline_core::package::config::dependency::{DependencyConfig, DEPS_CACHE_DIR};
+use comline_core::package::config::ir::context::ProjectContext;
 use comline_core::package::config::ir::frozen::{self, FrozenUnit as ConfigUnit};
+use comline_core::package::deps;
 use comline_core::schema::idl::constants::SCHEMA_EXTENSION;
 use comline_core::schema::ir::frozen::unit::{schema_namespace, FrozenUnit};
 use miette::{miette, IntoDiagnostic, Result, WrapErr};
@@ -105,6 +109,19 @@ enum FactsSource {
 }
 
 fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bool) -> Result<()> {
+    generate_package(work_dir, overrides, dry_run, list, None)
+}
+
+/// Generate the package at `work_dir`. `linking` is where the crates of a
+/// package's linked dependencies go, when this package is one of them: its
+/// own go beside it, each package once.
+fn generate_package(
+    work_dir: &Path,
+    overrides: &Overrides,
+    dry_run: bool,
+    list: bool,
+    mut linking: Option<&mut Linking>,
+) -> Result<()> {
     history::ensure_readable(work_dir)?;
     ui::step(format!(
         "Generating code{}{}",
@@ -335,6 +352,36 @@ fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bo
         }
         let multi = versions.len() > 1;
 
+        // Each dependency linked as its own package (`dependencies = "link"`):
+        // the ones `comline.toml` points at, and the ones generated here.
+        // Those are generated once this target's own output is, so a
+        // generator that refuses to link leaves nothing half written.
+        let mut own_linking = None;
+        let linking_here: Option<&mut Linking> = match (t.link_dependencies, linking.as_deref_mut())
+        {
+            (false, _) => None,
+            (true, Some(outer)) => Some(outer),
+            (true, None) => {
+                let crates = absolute(&match mode {
+                    Mode::Lib => lib_root(t),
+                    Mode::Code => t.out.join(&t.language),
+                })?;
+                Some(own_linking.insert(Linking::new(crates.join(DEPS_DIR))))
+            }
+        };
+        let (linked, to_generate) = match &linking_here {
+            Some(linking) => {
+                // A path in a manifest is from the crate's root; in `code`
+                // mode, the note's is from `comline.toml`'s directory.
+                let from = absolute(&match mode {
+                    Mode::Lib => lib_root(t),
+                    Mode::Code => work_dir.to_path_buf(),
+                })?;
+                plan_links(work_dir, &context, t, &from, &linking.dir)?
+            }
+            None => Default::default(),
+        };
+
         let label = format!(
             "language: {}, version: {}, mode: {}",
             t.language, t.lang_version, t.mode,
@@ -382,6 +429,7 @@ fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bo
                 facts: None,
                 dependencies: gv.dependencies.clone(),
                 provenance: gv.provenance.clone(),
+                linked: linked.clone(),
             };
             // The type each wire profile the package uses maps to in this
             // language: comline.toml's mapping, else the declaring package's
@@ -481,11 +529,7 @@ fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bo
                 // `out` with `flatten = true`; the generator owns the layout
                 // inside it either way — `layout` itself never applies here.
                 Mode::Lib => {
-                    let root = if t.flatten {
-                        t.out.clone()
-                    } else {
-                        t.out.join(&t.language)
-                    };
+                    let root = lib_root(t);
                     for f in &files {
                         let dest = root.join(f.path_buf());
                         if !dry_run {
@@ -505,6 +549,12 @@ fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bo
                 ui::tree(work_dir, &destinations);
             }
         }
+
+        if let Some(linking) = linking_here {
+            for dependency in to_generate {
+                linking.generate(dependency, &t.language, dry_run, list)?;
+            }
+        }
     }
 
     ui::success(if dry_run {
@@ -513,6 +563,174 @@ fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bo
         format!("Generated {written} file(s)")
     });
     Ok(())
+}
+
+/// Where a `lib` target's crate lands: `<out>/<language>/`, or `out` itself
+/// with `flatten = true`. The generator owns the layout inside it.
+fn lib_root(t: &gen_config::ResolvedTarget) -> PathBuf {
+    if t.flatten {
+        t.out.clone()
+    } else {
+        t.out.join(&t.language)
+    }
+}
+
+/// The directory a package's linked dependencies' crates are generated into,
+/// beside its own output: `<crate>/deps/<package>/`.
+const DEPS_DIR: &str = "deps";
+
+/// The crates generated for linked dependencies under one directory: a
+/// package's own, and theirs in turn, each once.
+struct Linking {
+    /// Where each crate goes, as `<dir>/<package>/`.
+    dir: PathBuf,
+    /// Each package generated so far, by its crate name, with the directory
+    /// it was generated from.
+    generated: BTreeMap<String, PathBuf>,
+}
+
+/// A linked dependency's crate to generate.
+struct LinkedCrate {
+    /// The name the package gives the dependency.
+    name: String,
+    /// The crate's name: the dependency's congregation name.
+    package: String,
+    /// The dependency's directory: its own, or its git checkout.
+    source: PathBuf,
+}
+
+impl Linking {
+    fn new(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            generated: BTreeMap::new(),
+        }
+    }
+
+    /// Generate `krate`'s crate for `language` into `<dir>/<package>/`, as a
+    /// `lib` crate of its working tree that links its own dependencies
+    /// beside it, unless it's been generated already.
+    fn generate(
+        &mut self,
+        krate: LinkedCrate,
+        language: &str,
+        dry_run: bool,
+        list: bool,
+    ) -> Result<()> {
+        let source = std::fs::canonicalize(&krate.source).unwrap_or_else(|_| krate.source.clone());
+        match self.generated.get(&krate.package) {
+            Some(done) if *done == source => return Ok(()),
+            Some(done) => {
+                return Err(miette!(
+                    "two dependencies would be generated as `{}/{}`: the packages at `{}` and `{}` \
+                     - link one of them to a package of its own with `dependency.<name>` in {}, \
+                     or inline them (`dependencies = \"inline\"`)",
+                    DEPS_DIR,
+                    krate.package,
+                    done.display(),
+                    source.display(),
+                    gen_config::FILE_NAME,
+                ))
+            }
+            None => {}
+        }
+        self.generated.insert(krate.package.clone(), source);
+
+        let out = self.dir.join(&krate.package);
+        let out = out
+            .to_str()
+            .ok_or_else(|| miette!("`{}` isn't a path generation can write to", out.display()))?;
+        let overrides = Overrides {
+            target: Some(language),
+            out: Some(out),
+            mode: Some("lib"),
+            dependencies: Some("link"),
+            flatten: Some(true),
+            package_versions: Some(VersionSpec::Latest),
+            ..Default::default()
+        };
+        generate_package(&krate.source, &overrides, dry_run, list, Some(self))
+            .wrap_err_with(|| format!("generating the crate of dependency `{}`", krate.name))
+    }
+}
+
+/// For each dependency the package declares, the package it's linked to,
+/// by the name the package gives it: the one the target's
+/// `dependency.<name>` points at, or else the crate generated for it under
+/// `dir`, which is returned to generate. Paths are written from `from`.
+fn plan_links(
+    work_dir: &Path,
+    context: &ProjectContext,
+    t: &gen_config::ResolvedTarget,
+    from: &Path,
+    dir: &Path,
+) -> Result<(BTreeMap<String, LinkedPackage>, Vec<LinkedCrate>)> {
+    let declared = DependencyConfig::parse_dependencies(&context.config.assignments)
+        .map_err(|e| miette!("config.idp's dependencies: {e}"))?;
+    let cache_dir = work_dir.join(DEPS_CACHE_DIR);
+
+    let mut linked = BTreeMap::new();
+    let mut to_generate = Vec::new();
+    for (name, dependency) in declared.into_iter().collect::<BTreeMap<_, _>>() {
+        if let Some(package) = t.dependency_packages.get(&name) {
+            let source = match &package.source {
+                DependencySource::Path(path) => {
+                    PackageSource::Path(relative(from, &absolute(path)?))
+                }
+                DependencySource::Git { url, rev } => PackageSource::Git {
+                    url: url.clone(),
+                    rev: rev.clone(),
+                },
+            };
+            let package = package.package.clone().unwrap_or_else(|| name.clone());
+            linked.insert(name, LinkedPackage { package, source });
+            continue;
+        }
+
+        let resolved = accept::quietly(|| deps::resolve(&dependency, work_dir, &cache_dir))
+            .map_err(|e| core_err(&format!("dependency `{name}` doesn't resolve"), e))?;
+        // Its crate's name, as its own generation names it.
+        let package = resolved.context.config.name.value.replace("::", "-");
+        let source = PackageSource::Path(relative(from, &dir.join(&package)));
+        linked.insert(
+            name.clone(),
+            LinkedPackage {
+                package: package.clone(),
+                source,
+            },
+        );
+        to_generate.push(LinkedCrate {
+            name,
+            package,
+            source: resolved.resolved_path,
+        });
+    }
+
+    Ok((linked, to_generate))
+}
+
+/// `path` made absolute against the current directory, as written.
+fn absolute(path: &Path) -> Result<PathBuf> {
+    std::path::absolute(path)
+        .into_diagnostic()
+        .wrap_err_with(|| format!("`{}` can't be made absolute", path.display()))
+}
+
+/// The path from the directory `from` to `to`, both absolute, `/`-separated
+/// as a manifest writes it on every platform.
+fn relative(from: &Path, to: &Path) -> String {
+    let from: Vec<_> = from.components().collect();
+    let to: Vec<_> = to.components().collect();
+    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let up = std::iter::repeat_n("..".to_string(), from.len() - common);
+    let down = to[common..]
+        .iter()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned());
+    let path: Vec<String> = up.chain(down).collect();
+    match path.is_empty() {
+        true => ".".to_string(),
+        false => path.join("/"),
+    }
 }
 
 /// Which generator a target runs.

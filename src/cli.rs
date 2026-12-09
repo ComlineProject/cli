@@ -289,6 +289,13 @@ Examples:
         #[arg(long)]
         no_external_std: bool,
 
+        /// How the package's dependencies are generated: `inline` (the
+        /// default: as modules of the package's own output) or `link` (each
+        /// as its own package under `deps/`, which the output depends on;
+        /// Rust only)
+        #[arg(long, value_name = "HOW")]
+        dependencies: Option<String>,
+
         /// Run `@validators` checks while decoding: `collect` (the default:
         /// fail with every failure) or `first` (fail with the first). Turning
         /// them off is written in comline.toml, with its reason:
