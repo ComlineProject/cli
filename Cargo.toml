@@ -57,14 +57,14 @@ comline-formatter = { git = "https://github.com/ComlineProject/formatter", rev =
 # `comline-codegen`'s types, so the rev below must be byte-identical to the
 # one *they* pin - Cargo only unifies a git dependency across identical rev
 # strings, and two copies of `GenRequest` are two incompatible types.
-comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "47e1e6513dab4be5a6990e1d6444a9a7064b0682" }
+comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "17595323def359073eafc32b49c72b470bc014ba" }
 # The official Markdown and HTML documentation renderers (`comline doc`),
 # linked in like the official generators. Same generation rev as
 # `comline-codegen`.
-comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "47e1e6513dab4be5a6990e1d6444a9a7064b0682" }
-comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "47e1e6513dab4be5a6990e1d6444a9a7064b0682" }
-comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "481a5e25b0d55fa966047fdcafe7445c0a6daa09", optional = true }
-comline-codegen-typescript = { git = "https://github.com/ComlineProject/comline-typescript", rev = "0ba69350888efcda758abd790dabac790e3c3304", optional = true }
+comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "17595323def359073eafc32b49c72b470bc014ba" }
+comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "17595323def359073eafc32b49c72b470bc014ba" }
+comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "7cc00d338a44233f68eff329b265c6f6bb642efa", optional = true }
+comline-codegen-typescript = { git = "https://github.com/ComlineProject/comline-typescript", rev = "0583de1a84e5f604489bbd8fe55fc80108fc106f", optional = true }
 # `comline conformance`: the conformance runner (corpus loading, judging,
 # profile proofs) and its case format, a public spec. Pinned by git rev.
 comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "6a1273b7646c942f358cad992332b7e12a6d69fc" }
