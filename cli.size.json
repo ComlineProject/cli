@@ -1,12 +1,12 @@
 {
   "artifacts": {
     "cli/x86_64-linux-release": {
-      "bytes": 40782176,
-      "gzip_bytes": 11938966
+      "bytes": 40788544,
+      "gzip_bytes": 11944431
     }
   },
-  "commit": "e62dcab23a429ed28c9eb6338faeeb13cfe82328",
+  "commit": "de6c98ba4b373b08ae54352373626a45b432906e",
   "format": 1,
-  "run": "https://github.com/ComlineProject/cli/actions/runs/49071589820",
+  "run": "https://github.com/ComlineProject/cli/actions/runs/49077378327",
   "toolchain": "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
 }
