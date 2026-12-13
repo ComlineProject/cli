@@ -1933,17 +1933,37 @@ fn a_generator_that_cant_link_refuses_before_anything_is_written() {
     assert!(!app.join("generated").exists());
 }
 
-/// cli#192: linked, every version would link to the one crate generated from
-/// the dependency's working tree, which an older version's code doesn't
-/// build against. Refused before anything is written.
+/// cli#192: linked, each version links the `shared` it was released against:
+/// the newer, the crate of `shared`'s working tree; the older, a copy of
+/// `shared` as its release then had it, under a name of its own.
 #[test]
-fn several_versions_with_linked_dependencies_are_refused() {
+fn several_versions_link_the_dependency_they_were_built_against() {
     let temp = tempfile::tempdir().unwrap();
     let app = app_with_a_chain_of_dependencies(temp.path());
-    built_twice(&app);
+    let shared = temp.path().join("shared");
+    let release = |dir: &std::path::Path| {
+        comline_cmd()
+            .current_dir(dir)
+            .arg("release")
+            .assert()
+            .success();
+    };
+    release(&shared);
+    release(&app);
+    fs::write(
+        shared.join("src/geo.ids"),
+        "use base::units::Coord\n\nstruct Point {\n    c: Coord\n    n: u32\n}\n",
+    )
+    .unwrap();
+    release(&shared);
+    let schema = app.join("src/drawing.ids");
+    let mut text = fs::read_to_string(&schema).unwrap();
+    text.push_str("\nstruct Added {\n    x: u32\n}\n");
+    fs::write(&schema, text).unwrap();
+    release(&app);
     fs::write(
         app.join("comline.toml"),
-        "[generate]\npackage_versions = \"all\"\ndependencies = \"link\"\n\
+        "[generate]\npackage_versions = \"all\"\ndependencies = \"link\"\nexternal_std = true\n\
          layout = \"{{language}}/{{package_version}}/{{namespace}}.{{ext}}\"\n",
     )
     .unwrap();
@@ -1952,12 +1972,39 @@ fn several_versions_with_linked_dependencies_are_refused() {
         .current_dir(&app)
         .args(["generation", "--target", "rust"])
         .assert()
-        .failure()
-        .stderr(predicate::str::contains(
-            "selects 2 versions with `dependencies = \"link\"`",
-        ))
-        .stderr(predicate::str::contains("dependencies = \"inline\""));
-    assert!(!app.join("generated").exists(), "nothing is written");
+        .success()
+        .stderr(predicate::str::contains("links a copy of `shared`"));
+
+    let rust = app.join("generated/rust");
+    let mut versions: Vec<String> = fs::read_dir(&rust)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name != "deps")
+        .collect();
+    versions.sort();
+    assert_eq!(versions.len(), 2, "{versions:?}");
+    let copy = fs::read_dir(rust.join("deps"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .find(|name| name.starts_with("shared-"))
+        .expect("a copy of `shared`");
+    let hash = copy.trim_start_matches("shared-");
+    assert!(rust.join("deps/shared/src/geo.rs").exists());
+
+    let drawing =
+        |version: &str| fs::read_to_string(rust.join(version).join("drawing.rs")).unwrap();
+    let (old, new) = (drawing(&versions[0]), drawing(&versions[1]));
+    assert!(
+        old.contains(&format!("pub at: ::shared_{hash}::geo::Point,")),
+        "{old}"
+    );
+    assert!(new.contains("pub at: ::shared::geo::Point,"), "{new}");
+    assert!(
+        !fs::read_to_string(rust.join("deps").join(&copy).join("src/geo.rs"))
+            .unwrap()
+            .contains("pub n: u32"),
+        "the copy is `shared` as it was"
+    );
 }
 
 const LINKED: &str =
