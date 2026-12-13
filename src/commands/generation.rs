@@ -87,9 +87,9 @@ fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bo
     Ok(())
 }
 
-/// Write every file of `plan` (none on a dry run), and show each target with
-/// what it writes: a tree, or with `list` each file beside where it came
-/// from. Returns how many files there are.
+/// Write every file of `plan` and make its removals (none on a dry run), and
+/// show each target with what it writes: a tree, or with `list` each file
+/// beside where it came from. Returns how many files there are.
 fn write_plan(plan: &Plan, dry_run: bool, list: bool) -> Result<usize> {
     let mut written = 0usize;
     for target in &plan.targets {
@@ -145,6 +145,18 @@ fn write_plan(plan: &Plan, dry_run: bool, list: bool) -> Result<usize> {
                 ui::tree(&target.package, &destinations);
             }
         }
+    }
+    // Copies of linked dependencies an earlier run left that this one
+    // doesn't generate, each unedited since by its record.
+    for dir in &plan.removed {
+        if dry_run {
+            ui::detail(format!("would remove {}", dir.display()));
+            continue;
+        }
+        std::fs::remove_dir_all(dir)
+            .into_diagnostic()
+            .wrap_err_with(|| format!("failed to remove `{}`", dir.display()))?;
+        ui::detail(format!("removed {}", dir.display()));
     }
     Ok(written)
 }

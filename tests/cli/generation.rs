@@ -1959,3 +1959,120 @@ fn several_versions_with_linked_dependencies_are_refused() {
         .stderr(predicate::str::contains("dependencies = \"inline\""));
     assert!(!app.join("generated").exists(), "nothing is written");
 }
+
+const LINKED: &str =
+    "[[generate.target]]\nlanguage = \"rust\"\nmode = \"lib\"\ndependencies = \"link\"\n";
+
+/// The chain, with `app` and `shared` each generating a linked crate of
+/// their own (cli#189).
+fn app_and_shared_linking(root: &std::path::Path) -> std::path::PathBuf {
+    let app = app_with_a_chain_of_dependencies(root);
+    fs::write(app.join("comline.toml"), LINKED).unwrap();
+    fs::write(root.join("shared/comline.toml"), LINKED).unwrap();
+    app
+}
+
+fn generate_rust(dir: &std::path::Path) -> assert_cmd::assert::Assert {
+    comline_cmd()
+        .current_dir(dir)
+        .args(["generation", "--target", "rust"])
+        .assert()
+}
+
+/// A path dependency generating a crate of its own is linked to that crate,
+/// not copied under `deps/`, once it's been generated.
+#[test]
+fn a_path_dependency_links_to_its_own_crate() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = app_and_shared_linking(temp.path());
+    let shared = temp.path().join("shared");
+
+    generate_rust(&shared).success();
+    generate_rust(&app).success();
+
+    let rust = app.join("generated/rust");
+    let cargo = fs::read_to_string(rust.join("Cargo.toml")).unwrap();
+    assert!(
+        cargo.contains("shared = { path = \"../../../shared/generated/rust\" }"),
+        "{cargo}"
+    );
+    assert!(!rust.join("deps/shared").exists(), "no copy of `shared`");
+}
+
+/// Not generated yet, or edited since, the dependency's crate is refused,
+/// saying where to generate it, and nothing is written.
+#[test]
+fn a_path_dependencys_crate_not_generated_or_edited_is_refused() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = app_and_shared_linking(temp.path());
+    let shared = temp.path().join("shared");
+
+    generate_rust(&app)
+        .failure()
+        .stderr(predicate::str::contains("dependency `shared`"))
+        .stderr(predicate::str::contains("hasn't been generated"))
+        .stderr(predicate::str::contains("--generate-deps"));
+    assert!(!app.join("generated").exists(), "nothing is written");
+
+    generate_rust(&shared).success();
+    let geo = shared.join("generated/rust/src/geo.rs");
+    fs::write(&geo, "// edited\n").unwrap();
+    generate_rust(&app)
+        .failure()
+        .stderr(predicate::str::contains("changed since it was generated"))
+        .stderr(predicate::str::contains("geo.rs"));
+    assert!(!app.join("generated").exists(), "nothing is written");
+}
+
+/// `--generate-deps` generates the dependency's crate again, in place, with
+/// the package's.
+#[test]
+fn generate_deps_generates_a_path_dependencys_crate_again() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = app_and_shared_linking(temp.path());
+    let geo = temp.path().join("shared/generated/rust/src/geo.rs");
+
+    comline_cmd()
+        .current_dir(&app)
+        .args(["generation", "--target", "rust", "--generate-deps"])
+        .assert()
+        .success();
+    assert!(fs::read_to_string(&geo).unwrap().contains("pub struct Point"));
+
+    fs::write(&geo, "// edited\n").unwrap();
+    comline_cmd()
+        .current_dir(&app)
+        .args(["generation", "--target", "rust", "--generate-deps"])
+        .assert()
+        .success();
+    assert!(fs::read_to_string(&geo).unwrap().contains("pub struct Point"));
+    generate_rust(&app).success();
+}
+
+/// A copy under `deps/` an earlier run left, once the dependency links to
+/// its own crate, is removed (only listed on a dry run) when it's unedited.
+#[test]
+fn a_copy_an_earlier_run_left_is_removed() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = app_with_a_chain_of_dependencies(temp.path());
+    fs::write(app.join("comline.toml"), LINKED).unwrap();
+    let copy = app.join("generated/rust/deps/shared");
+
+    generate_rust(&app).success();
+    assert!(copy.join("src/geo.rs").exists());
+
+    let shared = temp.path().join("shared");
+    fs::write(shared.join("comline.toml"), LINKED).unwrap();
+    generate_rust(&shared).success();
+
+    comline_cmd()
+        .current_dir(&app)
+        .args(["generation", "--target", "rust", "--dry-run"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("would remove"));
+    assert!(copy.exists(), "a dry run removes nothing");
+
+    generate_rust(&app).success();
+    assert!(!copy.exists(), "the copy is removed");
+}

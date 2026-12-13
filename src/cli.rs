@@ -291,10 +291,15 @@ Examples:
 
         /// How the package's dependencies are generated: `inline` (the
         /// default: as modules of the package's own output) or `link` (each
-        /// as its own package under `deps/`, which the output depends on;
-        /// Rust only)
+        /// as its own package the output depends on: a path dependency's own
+        /// crate when it generates one, otherwise one under `deps/`; Rust only)
         #[arg(long, value_name = "HOW")]
         dependencies: Option<String>,
+
+        /// Generate a linked path dependency's own crate again when it's
+        /// missing, edited or out of date, instead of failing
+        #[arg(long)]
+        generate_deps: bool,
 
         /// Run `@validators` checks while decoding: `collect` (the default:
         /// fail with every failure) or `first` (fail with the first). Turning

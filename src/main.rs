@@ -174,6 +174,7 @@ fn run(cli: Cli) -> Result<()> {
             external_std,
             no_external_std,
             dependencies,
+            generate_deps,
             validate_on_decode,
             dry_run,
             list,
@@ -193,6 +194,7 @@ fn run(cli: Cli) -> Result<()> {
                     .or(no_external_std.then_some(false)),
                 validate_on_decode: validate_on_decode.as_deref(),
                 dependencies: dependencies.as_deref(),
+                generate_dependencies: generate_deps,
                 ..Default::default()
             };
             commands::generation::run(&work_dir, &overrides, dry_run, list, watch)
