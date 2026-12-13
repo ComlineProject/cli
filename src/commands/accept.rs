@@ -14,16 +14,15 @@ use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 
 use comline_core::package::config::dependency::{DependencyConfig, DEPS_CACHE_DIR};
+use comline_core::package::config::edit::{self, with_acceptance};
 use comline_core::package::deps;
 use comline_core::schema::ir::frozen::unit::Guarantee;
 use comline_core::schema::ir::unverified;
 use comline_core::schema::ir::unverified::chain::text;
-use comline_core::schema::ir::unverified::pin::{self, written_pins, Acceptance, Live, Pins};
+use comline_core::schema::ir::unverified::pin::{self, Acceptance, Live, Pins};
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use crate::commands::add::{
-    declared_dependencies, dependencies_block, indent_of, tokens, unit, Token,
-};
+use crate::commands::add::declared_dependencies;
 use crate::commands::{core_err, ensure_project};
 use crate::error::CliError;
 use crate::ui;
@@ -254,13 +253,6 @@ pub fn satisfied(accepted: &BTreeMap<String, Acceptance>, p: &Unverified) -> boo
     }
 }
 
-/// `{ A = ["schema_agreement"] B = [...] }`, as `config.idp` reads it; one
-/// that has a pinned entry is a block, indented from `indent`.
-pub fn render(accepted: &BTreeMap<String, Acceptance>, indent: &str) -> String {
-    written_pins(accepted, indent, unit(indent))
-}
-
-/// `comline deps accept DEPENDENCY[::PROTOCOL]`.
 pub fn run(work_dir: &Path, target: &str, yes: bool) -> Result<()> {
     ensure_project(work_dir)?;
     let (name, only) = match target.split_once("::") {
@@ -321,7 +313,7 @@ pub fn run(work_dir: &Path, target: &str, yes: bool) -> Result<()> {
             miette::miette!(
                 "couldn't write the acceptance into config.idp safely ({problem}); add it to \
                  `{name}`'s entry by hand:\n    accept_unverified = {}",
-                render(&accepted, "    ")
+                edit::acceptance(&accepted, "    ")
             )
         })?;
 
@@ -341,143 +333,6 @@ pub fn run(work_dir: &Path, target: &str, yes: bool) -> Result<()> {
         names.join(", ")
     ));
     Ok(())
-}
-
-/// `manifest` with `name`'s entry carrying `accept_unverified = accepted`,
-/// replacing one already there. Every other byte is left as written.
-pub fn with_acceptance(
-    manifest: &str,
-    name: &str,
-    accepted: &BTreeMap<String, Acceptance>,
-) -> Result<String, String> {
-    let (block_open, block_close) =
-        dependencies_block(manifest).ok_or("no `dependencies` block")?;
-    let (entry_open, entry_close) = entry(manifest, block_open, block_close, name)
-        .ok_or_else(|| format!("no `{name} = {{ ... }}` entry in it"))?;
-    let close_indent = indent_of(manifest, entry_close);
-    let field_indent = format!("{close_indent}{}", unit(close_indent));
-
-    if let Some((start, end)) = existing(manifest, entry_open, entry_close) {
-        let line = format!(
-            "accept_unverified = {}",
-            render(accepted, indent_of(manifest, start))
-        );
-        return Ok(format!(
-            "{}{line}{}",
-            &manifest[..start],
-            &manifest[end + 1..]
-        ));
-    }
-
-    let line = format!("accept_unverified = {}", render(accepted, &field_indent));
-    Ok(with_line(manifest, entry_close, &line))
-}
-
-/// `manifest` with `line` added as the last line of the entry whose `}` is at
-/// `entry_close`, in the indentation of the fields above it; an entry written
-/// on one line stays on one line.
-pub(crate) fn with_line(manifest: &str, entry_close: usize, line: &str) -> String {
-    let line_start = manifest[..entry_close].rfind('\n').map_or(0, |i| i + 1);
-    if manifest[line_start..entry_close].trim().is_empty() {
-        // `}` on its own line: a new line before it, indented like the fields.
-        let close_indent = indent_of(manifest, entry_close);
-        // The line above, if it's a field further in than the `}`, sets it.
-        let above = manifest[..line_start].trim_end_matches('\n');
-        let above = &above[above.rfind('\n').map_or(0, |i| i + 1)..];
-        let above_indent = &above[..above.len() - above.trim_start_matches([' ', '\t']).len()];
-        let field_indent = match above.trim().is_empty() || above_indent.len() <= close_indent.len()
-        {
-            true => format!("{close_indent}{}", unit(close_indent)),
-            false => above_indent.to_string(),
-        };
-        format!(
-            "{}{field_indent}{line}\n{}",
-            &manifest[..line_start],
-            &manifest[line_start..]
-        )
-    } else {
-        // A one-line entry (`a = { path = "../a" }`): keep it on one line.
-        format!(
-            "{} {line} {}",
-            manifest[..entry_close].trim_end(),
-            &manifest[entry_close..]
-        )
-    }
-}
-
-/// The `{` and `}` of `name = { ... }` directly inside the block.
-pub(crate) fn entry(
-    manifest: &str,
-    open: usize,
-    close: usize,
-    name: &str,
-) -> Option<(usize, usize)> {
-    entry_at(manifest, open, close, name).map(|(_, open, close)| (open, close))
-}
-
-/// [`entry`], and where its name starts too.
-pub(crate) fn entry_at(
-    manifest: &str,
-    open: usize,
-    close: usize,
-    name: &str,
-) -> Option<(usize, usize, usize)> {
-    let toks: Vec<_> = tokens(manifest)
-        .into_iter()
-        .filter(|&(_, at)| at > open && at < close)
-        .collect();
-    let mut depth = 0usize;
-    for (i, &(token, at)) in toks.iter().enumerate() {
-        match token {
-            Token::Open => depth += 1,
-            Token::Close => depth = depth.saturating_sub(1),
-            Token::Word(word) if depth == 0 && word == name => {
-                if let [(Token::Equals, _), (Token::Open, entry_open), ..] = toks[i + 1..] {
-                    return matching(&toks[i + 2..])
-                        .map(|entry_close| (at, entry_open, entry_close));
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-/// The span of an `accept_unverified = { ... }` directly inside an entry:
-/// from the key to its closing `}`.
-fn existing(manifest: &str, open: usize, close: usize) -> Option<(usize, usize)> {
-    let toks: Vec<_> = tokens(manifest)
-        .into_iter()
-        .filter(|&(_, at)| at > open && at < close)
-        .collect();
-    let mut depth = 0usize;
-    for (i, &(token, at)) in toks.iter().enumerate() {
-        match token {
-            Token::Open => depth += 1,
-            Token::Close => depth = depth.saturating_sub(1),
-            Token::Word("accept_unverified") if depth == 0 => {
-                if let [(Token::Equals, _), (Token::Open, _), ..] = toks[i + 1..] {
-                    return matching(&toks[i + 2..]).map(|end| (at, end));
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-/// Given tokens starting at an opening bracket, the offset of its match.
-fn matching(toks: &[(Token<'_>, usize)]) -> Option<usize> {
-    let mut depth = 0usize;
-    for &(token, at) in toks {
-        match token {
-            Token::Open => depth += 1,
-            Token::Close if depth == 1 => return Some(at),
-            Token::Close => depth -= 1,
-            _ => {}
-        }
-    }
-    None
 }
 
 /// Whether `updated` declares the same dependencies as before, with only
@@ -521,41 +376,6 @@ mod tests {
             "Billing".to_string(),
             Acceptance::Set(vec![Guarantee::SchemaAgreement, Guarantee::WireAgreement]),
         )])
-    }
-
-    fn check(manifest: &str, expected: &str) {
-        let before = declared_dependencies(manifest).unwrap();
-        let updated = with_acceptance(manifest, "billing", &both()).unwrap();
-        assert_eq!(updated, expected);
-        assert_eq!(
-            verify(&updated, &before, "billing", &both()),
-            Ok(()),
-            "{updated}"
-        );
-    }
-
-    #[test]
-    fn a_line_goes_before_the_entrys_closing_brace() {
-        check(
-            &format!("{HEAD}dependencies = {{\n    billing = {{\n        path = \"../billing\"\n    }}\n    other = {{\n        path = \"../o\"\n    }}\n}}\n"),
-            &format!("{HEAD}dependencies = {{\n    billing = {{\n        path = \"../billing\"\n        accept_unverified = {{ Billing = [\"schema_agreement\", \"wire_agreement\"] }}\n    }}\n    other = {{\n        path = \"../o\"\n    }}\n}}\n"),
-        );
-    }
-
-    #[test]
-    fn a_one_line_entry_stays_on_one_line() {
-        check(
-            &format!("{HEAD}dependencies = {{\n    billing = {{ path = \"../billing\" }}\n}}\n"),
-            &format!("{HEAD}dependencies = {{\n    billing = {{ path = \"../billing\" accept_unverified = {{ Billing = [\"schema_agreement\", \"wire_agreement\"] }} }}\n}}\n"),
-        );
-    }
-
-    #[test]
-    fn an_existing_acceptance_is_replaced_in_place() {
-        check(
-            &format!("{HEAD}dependencies = {{\n    billing = {{\n        accept_unverified = {{ Billing = [\"schema_agreement\"] }} // old\n        path = \"../billing\"\n    }}\n}}\n"),
-            &format!("{HEAD}dependencies = {{\n    billing = {{\n        accept_unverified = {{ Billing = [\"schema_agreement\", \"wire_agreement\"] }} // old\n        path = \"../billing\"\n    }}\n}}\n"),
-        );
     }
 
     use comline_core::schema::ir::unverified::chain::{

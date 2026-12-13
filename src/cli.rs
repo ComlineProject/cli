@@ -281,7 +281,8 @@ Examples:
         mode: Option<String>,
 
         /// Reference `comline_std` as its own package instead of inlining it
-        /// (Rust only; the default in `lib` mode, off in `code` mode)
+        /// (Rust only; the default in `lib` mode, and in `code` mode with
+        /// `--dependencies link`; off otherwise)
         #[arg(long, conflicts_with = "no_external_std")]
         external_std: bool,
 
