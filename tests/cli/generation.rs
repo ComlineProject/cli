@@ -1963,7 +1963,7 @@ fn several_versions_link_the_dependency_they_were_built_against() {
     release(&app);
     fs::write(
         app.join("comline.toml"),
-        "[generate]\npackage_versions = \"all\"\ndependencies = \"link\"\nexternal_std = true\n\
+        "[generate]\npackage_versions = \"all\"\ndependencies = \"link\"\n\
          layout = \"{{language}}/{{package_version}}/{{namespace}}.{{ext}}\"\n",
     )
     .unwrap();

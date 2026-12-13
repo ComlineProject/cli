@@ -124,23 +124,8 @@ impl External {
     /// What the generator handles, checked against this CLI's protocol
     /// version and IR format.
     pub fn describe(&self) -> Result<Description> {
-        let description = match self.call(&Request::describe())? {
-            Response::Describe(d) => d,
-            Response::Error { message } => {
-                return Err(miette!(
-                    "generator `{}` refused to describe itself: {message}",
-                    self.name
-                ))
-            }
-            Response::Generate(_) | Response::Render(_) => {
-                return Err(miette!(
-                    "generator `{}` answered `Describe` with generated files",
-                    self.name
-                ))
-            }
-        };
-        protocol::check_description(&self.name, &description).map_err(|e| miette!("{e}"))?;
-        Ok(description)
+        let response = self.call(&Request::describe())?;
+        protocol::description(&self.name, response).map_err(|e| miette!("{e}"))
     }
 
     /// Its answer to one target's request, as it gave it: the caller checks
