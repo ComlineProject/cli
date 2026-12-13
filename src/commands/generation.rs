@@ -34,8 +34,8 @@ use comline_core::package::config::ir::context::ProjectContext;
 use comline_core::package::config::ir::frozen::{self, FrozenUnit as ConfigUnit};
 use comline_core::package::deps;
 use comline_core::schema::idl::constants::SCHEMA_EXTENSION;
-use comline_core::schema::ir::frozen::unit::{schema_namespace, FrozenUnit};
 use comline_core::schema::ir::compiler::settings::severity::resolve_diagnostic_overrides;
+use comline_core::schema::ir::frozen::unit::{schema_namespace, FrozenUnit};
 use comline_core::settings::effective::package_settings;
 use comline_core::settings::SettingsSpans;
 use miette::{miette, IntoDiagnostic, Result, WrapErr};
@@ -293,9 +293,11 @@ fn generate_package(
                 let (generator, description) = externals.get(path, t.timeout)?;
                 let info =
                     external::select(&generator.name, description, &t.language, &t.lang_version)?;
-                if let Some(below) =
-                    targets::below_dependency(&dependency_declarations, &t.language, &t.lang_version)
-                {
+                if let Some(below) = targets::below_dependency(
+                    &dependency_declarations,
+                    &t.language,
+                    &t.lang_version,
+                ) {
                     return Err(miette!("target `{}`: {below}", t.language));
                 }
 
@@ -387,8 +389,13 @@ fn generate_package(
         };
 
         let label = format!(
-            "language: {}, version: {}, mode: {:?}",
-            t.language, t.lang_version, mode,
+            "language: {}, version: {}, mode: {}",
+            t.language,
+            t.lang_version,
+            match mode {
+                Mode::Code => "code",
+                Mode::Lib => "lib",
+            },
         );
 
         ui::detail(if ui::plain() {
