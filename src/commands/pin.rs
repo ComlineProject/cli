@@ -11,11 +11,12 @@ use std::path::Path;
 use comline_core::package::config::dependency::{
     DependencyConfig, DependencySource, DEPS_CACHE_DIR,
 };
+use comline_core::package::config::edit::{with_acceptance, with_field};
 use comline_core::package::deps;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use crate::commands::accept::{self, entry, with_acceptance, with_line};
-use crate::commands::add::{declared_dependencies, declared_named, dependencies_block};
+use crate::commands::accept;
+use crate::commands::add::{declared_dependencies, declared_named};
 use crate::commands::{core_err, ensure_project};
 use crate::ui;
 
@@ -219,62 +220,6 @@ fn with_pin(
     Ok(text)
 }
 
-/// `manifest` with `key = "value"` in `name`'s entry: the string replaced
-/// where the entry has the key, else a line added last.
-fn with_field(manifest: &str, name: &str, key: &str, value: &str) -> Result<String, String> {
-    let (block_open, block_close) =
-        dependencies_block(manifest).ok_or("no `dependencies` block")?;
-    let (open, close) = entry(manifest, block_open, block_close, name)
-        .ok_or_else(|| format!("no `{name} = {{ ... }}` entry in it"))?;
-
-    match string_value(manifest, open, close, key)? {
-        Some((start, end)) => Ok(format!(
-            "{}\"{value}\"{}",
-            &manifest[..start],
-            &manifest[end..]
-        )),
-        None => Ok(with_line(manifest, close, &format!("{key} = \"{value}\""))),
-    }
-}
-
-/// The span, quotes included, of the string in a `key = "..."` directly
-/// inside an entry; `None` if it has no such key.
-fn string_value(
-    manifest: &str,
-    open: usize,
-    close: usize,
-    key: &str,
-) -> Result<Option<(usize, usize)>, String> {
-    use crate::commands::add::{tokens, Token};
-
-    let toks: Vec<_> = tokens(manifest)
-        .into_iter()
-        .filter(|&(_, at)| at > open && at < close)
-        .collect();
-    let mut depth = 0usize;
-    for (i, &(token, _)) in toks.iter().enumerate() {
-        match token {
-            Token::Open => depth += 1,
-            Token::Close => depth = depth.saturating_sub(1),
-            Token::Word(word) if depth == 0 && word == key => {
-                // A string's token sits at its closing quote.
-                if let [(Token::Equals, equals), (Token::Other, end), ..] = toks[i + 1..] {
-                    let rest = &manifest[equals + 1..];
-                    let start = equals + 1 + rest.len() - rest.trim_start().len();
-                    if manifest.as_bytes().get(start) == Some(&b'"')
-                        && manifest.as_bytes().get(end) == Some(&b'"')
-                    {
-                        return Ok(Some((start, end + 1)));
-                    }
-                }
-                return Err(format!("its `{key}` isn't a plain string"));
-            }
-            _ => {}
-        }
-    }
-    Ok(None)
-}
-
 /// Whether `updated` declares what was declared before, with only
 /// `dependency`'s entry changed to what it now is.
 fn verify(
@@ -302,57 +247,4 @@ fn verify(
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const HEAD: &str = "congregation app\nspecification_version = 1\n";
-
-    #[test]
-    fn a_hash_is_replaced_where_it_stands() {
-        let manifest = format!(
-            "{HEAD}dependencies = {{\n    a = {{\n        path = \"../a\"\n        hash = \"blake3:old\" // pin\n        accept_unverified = {{ A = [\"schema_agreement\"] }}\n    }}\n    b = {{\n        hash = \"blake3:b\"\n        path = \"../b\"\n    }}\n}}\n"
-        );
-        assert_eq!(
-            with_field(&manifest, "a", "hash", "blake3:new").unwrap(),
-            manifest.replace("blake3:old", "blake3:new")
-        );
-        assert_eq!(
-            with_field(&manifest, "b", "hash", "blake3:new").unwrap(),
-            manifest.replace("blake3:b", "blake3:new")
-        );
-    }
-
-    #[test]
-    fn a_missing_hash_is_added_last_in_the_entrys_style() {
-        let manifest = format!(
-            "{HEAD}dependencies = {{\n  a = {{\n    path = \"../a\"\n  }}\n  b = {{ path = \"../b\" }}\n}}\n"
-        );
-        assert_eq!(
-            with_field(&manifest, "a", "hash", "blake3:x").unwrap(),
-            format!(
-                "{HEAD}dependencies = {{\n  a = {{\n    path = \"../a\"\n    hash = \"blake3:x\"\n  }}\n  b = {{ path = \"../b\" }}\n}}\n"
-            )
-        );
-        assert_eq!(
-            with_field(&manifest, "b", "hash", "blake3:x").unwrap(),
-            format!(
-                "{HEAD}dependencies = {{\n  a = {{\n    path = \"../a\"\n  }}\n  b = {{ path = \"../b\" hash = \"blake3:x\" }}\n}}\n"
-            )
-        );
-    }
-
-    #[test]
-    fn a_key_nested_deeper_isnt_the_entrys() {
-        let manifest = format!(
-            "{HEAD}dependencies = {{\n    a = {{\n        path = \"../a\"\n        accept_unverified = {{ hash = [\"schema_agreement\"] }}\n    }}\n}}\n"
-        );
-        let updated = with_field(&manifest, "a", "hash", "blake3:x").unwrap();
-        assert!(
-            updated.ends_with("] }\n        hash = \"blake3:x\"\n    }\n}\n"),
-            "{updated}"
-        );
-    }
 }

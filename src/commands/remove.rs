@@ -7,13 +7,13 @@
 use std::path::{Path, PathBuf};
 
 use comline_core::package::config::dependency::DependencyConfig;
+use comline_core::package::config::edit::without_dependency;
 use comline_core::package::layout::SCHEMAS_DIR;
 use comline_core::schema::idl::grammar::{Declaration, UsePath};
 use comline_core::schema::idl::parse::parse_schema;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use crate::commands::accept::entry_at;
-use crate::commands::add::{declared_dependencies, declared_named, dependencies_block, indent_of};
+use crate::commands::add::{declared_dependencies, declared_named};
 use crate::commands::ensure_project;
 use crate::ui;
 
@@ -154,73 +154,6 @@ fn slashed(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-/// `manifest` without `name`'s entry, and the entry's text as it was. The
-/// entry's own lines go (and a trailing `//` comment on its last one), with
-/// the blank line that separated it from its neighbour; an entry sharing its
-/// lines with others is cut out alone. Every other byte is left as written.
-pub fn without_dependency(manifest: &str, name: &str) -> Result<(String, String), String> {
-    let (block_open, block_close) =
-        dependencies_block(manifest).ok_or("no `dependencies` block")?;
-    let (name_at, _, close) = entry_at(manifest, block_open, block_close, name)
-        .ok_or_else(|| format!("no `{name} = {{ ... }}` entry in it"))?;
-
-    let after = close + 1;
-    let line_start = manifest[..name_at].rfind('\n').map_or(0, |i| i + 1);
-    let eol = manifest[after..]
-        .find('\n')
-        .map_or(manifest.len(), |i| after + i);
-    let line_end = (eol + 1).min(manifest.len());
-    let own_lines = manifest[line_start..name_at].trim().is_empty()
-        && (manifest[after..eol].trim().is_empty()
-            || manifest[after..eol].trim_start().starts_with("//"));
-
-    let (mut start, mut end) = (line_start, line_end);
-    if own_lines {
-        let before = &manifest[..line_start];
-        let previous = before
-            .strip_suffix('\n')
-            .map(|p| &p[p.rfind('\n').map_or(0, |i| i + 1)..]);
-        let next = manifest[line_end..]
-            .lines()
-            .next()
-            .filter(|_| line_end < manifest.len());
-        let previous_blank = previous.is_some_and(|l| l.trim().is_empty());
-        let next_blank = next.is_some_and(|l| l.trim().is_empty());
-        let next_closes = next.is_some_and(|l| l.trim_start().starts_with('}'));
-        if previous_blank && (next_blank || next_closes) {
-            start = before.len() - previous.map_or(0, |l| l.len() + 1);
-        } else if previous.is_some_and(|l| l.trim_end().ends_with('{')) && next_blank {
-            end = line_end + next.map_or(0, |l| l.len() + 1);
-        }
-    } else {
-        start = name_at;
-        end = after;
-        let is_space = |c: char| c == ' ' || c == '\t';
-        let trailing = manifest[end..].len() - manifest[end..].trim_start_matches(is_space).len();
-        if trailing > 0 {
-            end += trailing;
-        } else {
-            start -= manifest[..start].len() - manifest[..start].trim_end_matches(is_space).len();
-        }
-    }
-
-    // The entry's text, with its own indentation taken off.
-    let indent = indent_of(manifest, name_at);
-    let removed = manifest[name_at..after]
-        .lines()
-        .enumerate()
-        .map(|(i, line)| match i {
-            0 => line,
-            _ => line.strip_prefix(indent).unwrap_or(line),
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    Ok((
-        format!("{}{}", &manifest[..start], &manifest[end..]),
-        removed,
-    ))
-}
-
 /// Whether `updated` declares what was declared before, minus `name`.
 fn verify(updated: &str, before: &[DependencyConfig], name: &str) -> Result<(), String> {
     let after = declared_dependencies(updated).map_err(|e| e.to_string())?;
@@ -243,136 +176,6 @@ fn verify(updated: &str, before: &[DependencyConfig], name: &str) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const HEAD: &str = "congregation app\nspecification_version = 1\n";
-
-    fn entry(name: &str) -> String {
-        format!("    {name} = {{\n        path = \"../{name}\"\n    }}\n")
-    }
-
-    fn without(manifest: &str, name: &str) -> String {
-        let before = declared_dependencies(manifest).unwrap();
-        let (updated, removed) = without_dependency(manifest, name).unwrap();
-        assert!(removed.starts_with(&format!("{name} = {{")), "{removed}");
-        assert_eq!(verify(&updated, &before, name), Ok(()), "{updated}");
-        updated
-    }
-
-    #[test]
-    fn an_entrys_lines_go_and_the_rest_stays() {
-        let manifest = format!(
-            "{HEAD}\ndependencies = {{\n{}{}{}}}\n\n// after\n",
-            entry("a"),
-            entry("b"),
-            entry("c")
-        );
-        assert_eq!(
-            without(&manifest, "b"),
-            format!(
-                "{HEAD}\ndependencies = {{\n{}{}}}\n\n// after\n",
-                entry("a"),
-                entry("c")
-            )
-        );
-        assert_eq!(
-            without(&manifest, "a"),
-            format!(
-                "{HEAD}\ndependencies = {{\n{}{}}}\n\n// after\n",
-                entry("b"),
-                entry("c")
-            )
-        );
-        assert_eq!(
-            without(&manifest, "c"),
-            format!(
-                "{HEAD}\ndependencies = {{\n{}{}}}\n\n// after\n",
-                entry("a"),
-                entry("b")
-            )
-        );
-    }
-
-    #[test]
-    fn the_blank_line_that_separated_it_goes_too() {
-        let manifest = format!(
-            "{HEAD}dependencies = {{\n{}\n{}\n{}}}\n",
-            entry("a"),
-            entry("b"),
-            entry("c")
-        );
-        assert_eq!(
-            without(&manifest, "b"),
-            format!(
-                "{HEAD}dependencies = {{\n{}\n{}}}\n",
-                entry("a"),
-                entry("c")
-            )
-        );
-        assert_eq!(
-            without(&manifest, "a"),
-            format!(
-                "{HEAD}dependencies = {{\n{}\n{}}}\n",
-                entry("b"),
-                entry("c")
-            )
-        );
-        assert_eq!(
-            without(&manifest, "c"),
-            format!(
-                "{HEAD}dependencies = {{\n{}\n{}}}\n",
-                entry("a"),
-                entry("b")
-            )
-        );
-    }
-
-    #[test]
-    fn the_last_entry_leaves_an_empty_block() {
-        let manifest = format!("{HEAD}dependencies = {{\n{}}}\n", entry("a"));
-        assert_eq!(
-            without(&manifest, "a"),
-            format!("{HEAD}dependencies = {{\n}}\n")
-        );
-    }
-
-    #[test]
-    fn a_trailing_comment_goes_with_its_entry_and_tabs_work() {
-        let manifest = format!(
-            "{HEAD}dependencies = {{\n\ta = {{\n\t\tpath = \"../a\"\n\t}} // old\n\tb = {{ path = \"../b\" }}\n}}\n"
-        );
-        assert_eq!(
-            without(&manifest, "a"),
-            format!("{HEAD}dependencies = {{\n\tb = {{ path = \"../b\" }}\n}}\n")
-        );
-    }
-
-    #[test]
-    fn entries_sharing_a_line_are_cut_out_alone() {
-        let manifest = format!(
-            "{HEAD}dependencies = {{ a = {{ path = \"../a\" }} b = {{ path = \"../b\" }} }}\n"
-        );
-        assert_eq!(
-            without(&manifest, "a"),
-            format!("{HEAD}dependencies = {{ b = {{ path = \"../b\" }} }}\n")
-        );
-        assert_eq!(
-            without(&manifest, "b"),
-            format!("{HEAD}dependencies = {{ a = {{ path = \"../a\" }} }}\n")
-        );
-    }
-
-    #[test]
-    fn a_missing_entry_is_reported() {
-        let manifest = format!("{HEAD}dependencies = {{\n{}}}\n", entry("a"));
-        assert_eq!(
-            without_dependency(&manifest, "b"),
-            Err("no `b = { ... }` entry in it".to_string())
-        );
-        assert_eq!(
-            without_dependency(HEAD, "a"),
-            Err("no `dependencies` block".to_string())
-        );
-    }
 
     #[test]
     fn uses_are_found_by_the_parser_not_by_text() {
