@@ -22,7 +22,7 @@ use comline_codegen::docs::{self, Topic};
 use comline_codegen::protocol::{Description, Provenance};
 use comline_codegen::request::{self, Unmapped};
 use comline_codegen::targets::{self, TargetError};
-use comline_codegen::{checks, features, GenerateRequest, Mode, Registry, Resolved, Unresolved};
+use comline_codegen::{checks, features, Mode, Registry, Resolved, Unresolved};
 use comline_codegen_pipeline::linking::{
     absolute, crate_overrides, drop_own_generators, plan_links, LinkedCrate, Linking, DEPS_DIR,
 };
@@ -30,7 +30,6 @@ use comline_codegen_pipeline::versions::{expand_versions, facts_for, WorkingTree
 use comline_core::diagnostics::{Diagnostic, Severity};
 use comline_core::package::build;
 use comline_core::package::config::ir::context::ProjectContext;
-use comline_core::package::config::ir::frozen::FrozenUnit as ConfigUnit;
 use comline_core::schema::idl::constants::SCHEMA_EXTENSION;
 use comline_core::schema::ir::compiler::settings::severity::resolve_diagnostic_overrides;
 use comline_core::schema::ir::frozen::unit::FrozenUnit;

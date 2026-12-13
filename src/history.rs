@@ -10,9 +10,7 @@ use miette::Result;
 
 use crate::error;
 
-pub use history::{
-    load_config, load_provenance, load_schemas, load_stored_configs, resolve, Entry,
-};
+pub use history::{load_schemas, load_stored_configs, resolve, Entry};
 
 /// Refuse to use a `.comline/` store this comline can't read or write. See
 /// [`history::ensure_readable`].
