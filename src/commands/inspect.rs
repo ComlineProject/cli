@@ -109,7 +109,7 @@ fn validators_given_up(
     let declared = context
         .config_frozen
         .as_deref()
-        .map(crate::lang_targets::declared)
+        .map(comline_codegen::targets::declared)
         .unwrap_or_default();
     match resolve(&cfg, &declared, work_dir, &Overrides::default()) {
         Ok(targets) => targets
