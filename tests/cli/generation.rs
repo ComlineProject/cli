@@ -864,7 +864,8 @@ fn dry_run_prints_the_tree_and_writes_nothing() {
         .stderr(predicate::str::contains("Cargo.toml"))
         .stderr(predicate::str::contains("src/"))
         .stderr(predicate::str::contains("api.rs"))
-        .stderr(predicate::str::contains("Would write 4 file(s)"));
+        .stderr(predicate::str::contains(".comline-generated.toml"))
+        .stderr(predicate::str::contains("Would write 5 file(s)"));
 
     assert!(
         !project.join("generated").exists(),
@@ -1772,10 +1773,7 @@ fn linked_crates_record_and_check_how_they_were_generated() {
     ] {
         let text = read(record);
         assert!(text.contains("generator = \"rust\""), "{record}: {text}");
-        assert!(
-            text.contains("external_std = \"false\""),
-            "{record}: {text}"
-        );
+        assert!(text.contains("[parts]"), "{record}: {text}");
     }
     assert!(
         read("deps/shared/src/lib.rs").contains("pub const GENERATION_FINGERPRINT: u64 = 0x"),
@@ -1798,7 +1796,7 @@ fn a_linked_crate_generated_differently_is_refused() {
     let app = app_with_a_chain_of_dependencies(temp.path());
     fs::write(
         temp.path().join("shared/comline.toml"),
-        "[generate]\nexternal_std = true\n",
+        "[generate]\nexternal_std = false\n",
     )
     .unwrap();
 
@@ -1817,7 +1815,7 @@ fn a_linked_crate_generated_differently_is_refused() {
         .failure()
         .stderr(predicate::str::contains("dependency `shared`"))
         .stderr(predicate::str::contains(
-            "`external_std`: `false` and `true`",
+            "`external_std`: `true` and `false`",
         ));
     assert!(!app.join("generated").exists(), "nothing is written");
 }
