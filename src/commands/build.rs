@@ -8,6 +8,7 @@ use std::path::Path;
 
 use comline_codegen::targets::{self, Package};
 use comline_codegen::Registry;
+use comline_codegen_pipeline::generate::{live_provenance, live_schemas, with_settings};
 use comline_core::package::build::cas::object_store::StoreError;
 use comline_core::package::build::cas::objects::Commit;
 use comline_core::package::build::cas::reconcile::{self, Heads};
@@ -20,9 +21,7 @@ use miette::Result;
 
 use crate::bounds_migration;
 use crate::changes;
-use crate::commands::generation::{
-    generator_registry, live_provenance, live_schemas, with_settings,
-};
+use crate::commands::generation::generator_registry;
 use crate::commands::{core_err, ensure_project, store};
 use crate::error;
 use crate::ui;

@@ -6,7 +6,8 @@
 //! [`Response`] on stdout. The CLI asks it to describe itself first, refuses
 //! a protocol or IR format it doesn't share, and then sends the request to
 //! generate. The built-ins answer the same requests in process
-//! ([`builtin`]), so the protocol is exercised on every run.
+//! (`comline_codegen_pipeline::generate`), so the protocol is exercised on
+//! every run.
 //!
 //! A generator is untrusted code. A `.wasm` runs under wasmtime with no
 //! preopened directories, no environment, no network and no arguments beyond
@@ -15,8 +16,8 @@
 //! the user can, so only a `.wasm` is sandboxed. Both have a wall-time limit
 //! ([`DEFAULT_TIMEOUT`], `timeout` on the target) and a stdout cap
 //! ([`STDOUT_CAP`]); stderr is shown, prefixed with the generator's name, up
-//! to [`STDERR_CAP`]. Every path in a response is checked ([`check_path`])
-//! before anything is written.
+//! to [`STDERR_CAP`]. Every path in a response is checked
+//! ([`protocol::check_path`]) before anything is written.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -26,10 +27,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use comline_codegen::protocol::{
-    self, Description, FileOut, GenerateRequest, LanguageInfo, RenderRequest, Request, Response,
-    IR_FORMAT, PROTOCOL_VERSION,
+    self, Description, FileOut, GenerateRequest, RenderRequest, Request, Response,
 };
-use comline_codegen::versions::LangVersion;
 use comline_codegen::Registry;
 use miette::{miette, Result};
 
@@ -39,10 +38,6 @@ pub const DEFAULT_TIMEOUT: Duration = comline_codegen::config::DEFAULT_TIMEOUT;
 
 /// The most a generator may write to stdout: one encoded response.
 pub const STDOUT_CAP: usize = 256 * 1024 * 1024;
-
-/// The most generated file contents one response may carry, all files
-/// together.
-pub const GENERATED_CAP: usize = 256 * 1024 * 1024;
 
 /// The most of a generator's stderr that's shown; the rest is dropped.
 pub const STDERR_CAP: usize = 64 * 1024;
@@ -144,34 +139,14 @@ impl External {
                 ))
             }
         };
-        let (min, max) = description.protocols;
-        if !(min..=max).contains(&PROTOCOL_VERSION) {
-            return Err(miette!(
-                "generator `{}` speaks generator protocol {}, and this comline speaks protocol \
-                 {PROTOCOL_VERSION}",
-                self.name,
-                if min == max {
-                    min.to_string()
-                } else {
-                    format!("{min} to {max}")
-                },
-            ));
-        }
-        if !description.ir_formats.contains(&IR_FORMAT) {
-            return Err(miette!(
-                "generator `{}` reads IR format {}, and this comline writes IR format {IR_FORMAT}",
-                self.name,
-                list(description.ir_formats.iter()),
-            ));
-        }
+        protocol::check_description(&self.name, &description).map_err(|e| miette!("{e}"))?;
         Ok(description)
     }
 
-    /// Generates one target. The response is checked whole before it's
-    /// returned: nothing it carries has been written.
-    pub fn generate(&self, request: GenerateRequest) -> Result<Vec<FileOut>> {
-        let response = self.call(&Request::generate(request))?;
-        files(&format!("generator `{}`", self.name), response)
+    /// Its answer to one target's request, as it gave it: the caller checks
+    /// it whole ([`protocol::generated_files`]) before writing anything.
+    pub fn answer(&self, request: GenerateRequest) -> Result<Response> {
+        self.call(&Request::generate(request))
     }
 
     /// Renders documentation with the renderer `request` names, which its
@@ -240,138 +215,16 @@ fn list<T: std::fmt::Display>(items: impl Iterator<Item = T>) -> String {
     }
 }
 
-/// The one language a description offers, when the target names none.
-pub fn only_language(name: &str, description: &Description) -> Result<String> {
-    let mut ids: Vec<&str> = description
-        .languages
-        .iter()
-        .map(|l| l.id.as_str())
-        .collect();
-    ids.sort();
-    ids.dedup();
-    match ids.as_slice() {
-        [one] => Ok(one.to_string()),
-        [] => Err(miette!("generator `{name}` describes no languages")),
-        many => Err(miette!(
-            "generator `{name}` offers {}: set `language` on its `[[generate.target]]` to pick one",
-            list(many.iter().map(|l| format!("`{l}`")))
-        )),
-    }
-}
-
-/// The entry of `description` for `language#version`: the newest floor at
-/// or below the version, as the registry picks among built-ins.
-pub fn select<'d>(
-    name: &str,
-    description: &'d Description,
-    language: &str,
-    version: &str,
-) -> Result<&'d LanguageInfo> {
-    let offered: Vec<&LanguageInfo> = description
-        .languages
-        .iter()
-        .filter(|l| l.id.eq_ignore_ascii_case(language))
-        .collect();
-    if offered.is_empty() {
-        return Err(miette!(
-            "generator `{name}` doesn't generate `{language}`; it offers {}",
-            list(description.languages.iter().map(|l| format!("`{}`", l.id)))
-        ));
-    }
-    let declared = LangVersion::parse(version).ok_or_else(|| {
-        miette!("`{language}#{version}`: `{version}` isn't a version - expected dotted numbers, like `1.70.0`")
-    })?;
-    offered
-        .iter()
-        .filter_map(|l| LangVersion::parse(&l.versions.floor).map(|floor| (floor, *l)))
-        .filter(|(floor, _)| *floor <= declared)
-        .max_by(|a, b| a.0.cmp(&b.0))
-        .map(|(_, l)| l)
-        .ok_or_else(|| {
-            miette!(
-                "generator `{name}` handles `{language}` from {} on, not `{version}`",
-                list(offered.iter().map(|l| format!("`{}`", l.versions.floor)))
-            )
-        })
-}
-
-/// A built-in's answer to `request`, through the generator protocol in
-/// process: the request is encoded, answered by
-/// [`protocol::respond`] as an external generator's `serve_stdio` would, and
-/// checked like any response.
-pub fn builtin(
-    registry: &Registry,
-    language: &str,
-    request: GenerateRequest,
-) -> Result<Vec<FileOut>> {
-    let bytes = protocol::encode(&Request::generate(request)).map_err(|e| miette!("{e}"))?;
-    files(
-        &format!("`{language}` generator"),
-        protocol::respond(registry, &bytes),
-    )
-}
-
-/// The files in `response`, after every check: an error response, a wrong
-/// answer, a bad path or too much output is refused whole.
+/// The files in `response`, after every check
+/// ([`protocol::generated_files`]): an error response, a wrong answer, a bad
+/// path or too much output is refused whole. What the generator says
+/// alongside them is shown.
 fn files(who: &str, response: Response) -> Result<Vec<FileOut>> {
-    let generated = match response {
-        Response::Generate(g) => g,
-        Response::Error { message } => return Err(miette!("{who}: {message}")),
-        Response::Describe(_) => {
-            return Err(miette!("{who} answered `Generate` with a description"))
-        }
-        Response::Render(_) => {
-            return Err(miette!(
-                "{who} answered `Generate` with rendered documentation"
-            ))
-        }
-    };
+    let generated = protocol::generated_files(who, response).map_err(|e| miette!("{e}"))?;
     for diagnostic in &generated.diagnostics {
         crate::ui::warn(format!("{who}: {diagnostic}"));
     }
-    let mut total = 0usize;
-    for file in &generated.files {
-        check_path(&file.path).map_err(|why| {
-            miette!(
-                "{who} returned the path `{}`, which {why}; nothing was written",
-                file.path.escape_debug()
-            )
-        })?;
-        total = total.saturating_add(file.contents.len());
-    }
-    if total > GENERATED_CAP {
-        return Err(miette!(
-            "{who} generated {total} bytes, over the {GENERATED_CAP}-byte limit; nothing was written"
-        ));
-    }
     Ok(generated.files)
-}
-
-/// Why `path` can't be a generated file's path, if it can't: it must be
-/// relative, `/`-separated and normalized, so it stays under the target's
-/// output directory on every platform.
-pub fn check_path(path: &str) -> std::result::Result<(), &'static str> {
-    if path.is_empty() {
-        return Err("is empty");
-    }
-    if path.contains('\0') {
-        return Err("contains a NUL");
-    }
-    if path.contains('\\') {
-        return Err("contains a `\\` (a generated path is `/`-separated)");
-    }
-    if path.starts_with('/') {
-        return Err("is absolute");
-    }
-    for component in path.split('/') {
-        match component {
-            "" => return Err("has an empty component"),
-            "." | ".." => return Err("isn't normalized (it has a `.` or `..` component)"),
-            c if c.contains(':') => return Err("has a `:` (a drive or stream prefix on Windows)"),
-            _ => {}
-        }
-    }
-    Ok(())
 }
 
 /// A shared, capped byte buffer: what a generator wrote to one stream.
@@ -690,37 +543,6 @@ mod wasm {
 
         fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
             Poll::Ready(Ok(()))
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::check_path;
-
-    #[test]
-    fn paths_must_be_relative_and_normalized() {
-        for good in ["a.rs", "a/b.rs", "src/lib.rs", "Cargo.toml", "a-b_c/d.e.ts"] {
-            assert_eq!(check_path(good), Ok(()), "{good}");
-        }
-        for bad in [
-            "",
-            "/etc/passwd",
-            "../x",
-            "a/../../x",
-            "a/./b",
-            "./a",
-            "a//b",
-            "a/",
-            "C:/x",
-            "C:x",
-            "\\\\server\\share\\x",
-            "a\\b",
-            "a\0b",
-            "..",
-            ".",
-        ] {
-            assert!(check_path(bad).is_err(), "{bad:?}");
         }
     }
 }
