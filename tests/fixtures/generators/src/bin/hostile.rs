@@ -72,6 +72,7 @@ fn files(paths: &[&str]) -> Response {
             })
             .collect(),
         diagnostics: vec![],
+        fingerprint: None,
     })
 }
 
@@ -104,6 +105,7 @@ fn generate(mode: &str) -> Response {
                     contents: text.into_bytes(),
                 }],
                 diagnostics: vec![],
+                fingerprint: None,
             }),
             Err(e) => Response::Error {
                 message: format!("couldn't read the filesystem: {e}"),

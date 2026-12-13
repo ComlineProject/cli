@@ -864,7 +864,8 @@ fn dry_run_prints_the_tree_and_writes_nothing() {
         .stderr(predicate::str::contains("Cargo.toml"))
         .stderr(predicate::str::contains("src/"))
         .stderr(predicate::str::contains("api.rs"))
-        .stderr(predicate::str::contains("Would write 4 file(s)"));
+        .stderr(predicate::str::contains(".comline-generated.toml"))
+        .stderr(predicate::str::contains("Would write 5 file(s)"));
 
     assert!(
         !project.join("generated").exists(),
@@ -1739,6 +1740,84 @@ fn linked_dependencies_are_generated_as_crates_of_their_own() {
         read("deps/shared/src/geo.rs")
     );
     assert!(read("deps/base/src/units.rs").contains("pub struct Coord"));
+}
+
+/// Linked, each crate records how it was generated (generation#180): a
+/// `.comline-generated.toml` beside its files, a `GENERATION_FINGERPRINT` at
+/// its root, and the package checks its dependency's beside the `IR_HASH`.
+#[test]
+fn linked_crates_record_and_check_how_they_were_generated() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = app_with_a_chain_of_dependencies(temp.path());
+
+    comline_cmd()
+        .current_dir(&app)
+        .args([
+            "generation",
+            "--target",
+            "rust",
+            "--mode",
+            "lib",
+            "--dependencies",
+            "link",
+        ])
+        .assert()
+        .success();
+
+    let rust = app.join("generated/rust");
+    let read =
+        |path: &str| fs::read_to_string(rust.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
+    for record in [
+        ".comline-generated.toml",
+        "deps/shared/.comline-generated.toml",
+    ] {
+        let text = read(record);
+        assert!(text.contains("generator = \"rust\""), "{record}: {text}");
+        assert!(text.contains("[parts]"), "{record}: {text}");
+    }
+    assert!(
+        read("deps/shared/src/lib.rs").contains("pub const GENERATION_FINGERPRINT: u64 = 0x"),
+        "{}",
+        read("deps/shared/src/lib.rs")
+    );
+    assert!(
+        read("src/drawing.rs").contains("::shared::GENERATION_FINGERPRINT == 0x"),
+        "{}",
+        read("src/drawing.rs")
+    );
+}
+
+/// A dependency whose own `comline.toml` generates its crate differently from
+/// the package is refused, naming what differs, before anything is written:
+/// the two crates share its types.
+#[test]
+fn a_linked_crate_generated_differently_is_refused() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = app_with_a_chain_of_dependencies(temp.path());
+    fs::write(
+        temp.path().join("shared/comline.toml"),
+        "[generate]\nexternal_std = false\n",
+    )
+    .unwrap();
+
+    comline_cmd()
+        .current_dir(&app)
+        .args([
+            "generation",
+            "--target",
+            "rust",
+            "--mode",
+            "lib",
+            "--dependencies",
+            "link",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("dependency `shared`"))
+        .stderr(predicate::str::contains(
+            "`external_std`: `true` and `false`",
+        ));
+    assert!(!app.join("generated").exists(), "nothing is written");
 }
 
 /// Pointed at a crate of its own, a dependency is linked to it rather than
