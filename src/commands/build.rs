@@ -2,11 +2,12 @@
 //!
 //! Before freezing, every target declared under `code_generation.languages`
 //! is proven against the generators this binary was built with
-//! ([`lang_targets::check_declared`]): a declaration is a promise consumers
-//! rely on.
+//! ([`check_declared`]): a declaration is a promise consumers rely on.
 
 use std::path::Path;
 
+use comline_codegen::targets::{self, Package};
+use comline_codegen::Registry;
 use comline_core::package::build::cas::object_store::StoreError;
 use comline_core::package::build::cas::objects::Commit;
 use comline_core::package::build::cas::reconcile::{self, Heads};
@@ -14,14 +15,16 @@ use comline_core::package::build::cas::{
     read_ref, ref_exists, Hash, ObjectStore, REF_HEAD_MAIN_FILENAME,
 };
 use comline_core::package::build::{self, VersionBump};
+use comline_core::package::config::ir::context::ProjectContext;
 use miette::Result;
 
 use crate::bounds_migration;
 use crate::changes;
-use crate::commands::generation::generator_registry;
+use crate::commands::generation::{
+    generator_registry, live_provenance, live_schemas, with_settings,
+};
 use crate::commands::{core_err, ensure_project, store};
 use crate::error;
-use crate::lang_targets;
 use crate::ui;
 use crate::watch;
 
@@ -125,7 +128,7 @@ fn build_once(work_dir: &Path, offer_migration: bool) -> Result<()> {
     let registry = generator_registry();
     let mut target_warnings = Vec::new();
     let result = build::build_with(work_dir, |context| {
-        target_warnings = lang_targets::check_declared(context, &registry)?;
+        target_warnings = check_declared(context, &registry)?;
         Ok(())
     });
     ui::finish_spinner(spinner);
@@ -246,5 +249,39 @@ fn pkg(body: String) -> String {
         body.replace(" → ", " -> ")
     } else {
         format!("📦 {body}")
+    }
+}
+
+/// Every language `context` declares, proven at its declared version. Returns
+/// the warnings to print; every problem is gathered into one error, so a
+/// package with several sees them all at once.
+fn check_declared(context: &ProjectContext, registry: &Registry) -> eyre::Result<Vec<String>> {
+    let schemas = live_schemas(context);
+    let provenance = live_provenance(context);
+    let findings = targets::check_declared(
+        registry,
+        &Package {
+            config: context.config_frozen.as_deref().unwrap_or_default(),
+            dependency_configs: &context.dependency_configs,
+            schemas: &schemas,
+            provenance: &provenance,
+        },
+    );
+    let mut problems = findings.problems;
+    let mut warnings = Vec::new();
+    for diagnostic in findings.unverified {
+        match with_settings(context, diagnostic) {
+            Ok(Some(warning)) => warnings.push(warning),
+            Ok(None) => {}
+            Err(error) => problems.push(error),
+        }
+    }
+    if problems.is_empty() {
+        Ok(warnings)
+    } else {
+        Err(eyre::eyre!(
+            "the package's declared targets don't hold (config.idp, `code_generation.languages`):\n\n{}",
+            problems.join("\n\n")
+        ))
     }
 }

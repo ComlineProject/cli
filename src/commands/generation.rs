@@ -15,8 +15,6 @@ use std::time::Duration;
 
 use crate::commands::{accept, core_err, ensure_project};
 use crate::external::{self, External};
-use crate::gen_config::Destination;
-use crate::lang_targets::{self, TargetError};
 use crate::{history, ui, watch};
 
 use comline_codegen::config::{
@@ -24,7 +22,7 @@ use comline_codegen::config::{
 };
 use comline_codegen::docs::{self, Topic};
 use comline_codegen::protocol::{Description, Provenance, TargetLanguage};
-use comline_codegen::versions::LangVersion;
+use comline_codegen::targets::{self, TargetError};
 use comline_codegen::{
     checks, features, GenerateRequest, LinkedPackage, Mode, PackageMeta, PackageSource, Registry,
     Resolved, Unresolved,
@@ -36,7 +34,10 @@ use comline_core::package::config::ir::context::ProjectContext;
 use comline_core::package::config::ir::frozen::{self, FrozenUnit as ConfigUnit};
 use comline_core::package::deps;
 use comline_core::schema::idl::constants::SCHEMA_EXTENSION;
+use comline_core::schema::ir::compiler::settings::severity::resolve_diagnostic_overrides;
 use comline_core::schema::ir::frozen::unit::{schema_namespace, FrozenUnit};
+use comline_core::settings::effective::package_settings;
+use comline_core::settings::SettingsSpans;
 use miette::{miette, IntoDiagnostic, Result, WrapErr};
 
 /// The generator registry, composed from the per-language `comline-codegen-*`
@@ -54,6 +55,57 @@ pub(crate) fn generator_registry() -> Registry {
     comline_codegen_typescript::register(&mut registry);
 
     registry
+}
+
+/// The compiled working-tree schemas, by their canonical namespace (`a::b`,
+/// as the IR and the facts have it).
+pub(crate) fn live_schemas(context: &ProjectContext) -> Vec<(String, Vec<FrozenUnit>)> {
+    context
+        .schema_contexts
+        .iter()
+        .filter_map(|sc| {
+            let sc = sc.borrow();
+            let units = sc.frozen_schema.borrow().clone()?;
+            Some((sc.namespace_joined(), units))
+        })
+        .collect()
+}
+
+/// Which package each working-tree schema came from, as the compile stamped
+/// it, by the same namespace.
+pub(crate) fn live_provenance(context: &ProjectContext) -> BTreeMap<String, Provenance> {
+    context
+        .schema_contexts
+        .iter()
+        .map(|sc| {
+            let sc = sc.borrow();
+            (sc.namespace_joined(), sc.provenance.clone().into())
+        })
+        .collect()
+}
+
+/// `diagnostic` (a target warning, such as
+/// [`targets::UNVERIFIED_VERSION`]) with the package's diagnostics settings
+/// applied: `Ok(Some(_))` to print, `Ok(None)` when silenced, `Err(_)` when
+/// the settings make it an error.
+pub(crate) fn with_settings(
+    context: &ProjectContext,
+    diagnostic: Diagnostic,
+) -> std::result::Result<Option<String>, String> {
+    let id = diagnostic.code.id;
+    let message = format!("{} ({id})", diagnostic.message);
+    let (warnings, fatal) = resolve_diagnostic_overrides(
+        &[],
+        vec![diagnostic],
+        &package_settings(context),
+        &SettingsSpans::default(),
+    );
+    if !fatal.is_empty() {
+        return Err(format!(
+            "{message} - `diagnostics.\"{id}\".level` makes it an error"
+        ));
+    }
+    Ok((!warnings.is_empty()).then_some(message))
 }
 
 pub fn run(
@@ -151,7 +203,9 @@ fn generate_package(
     };
 
     // Languages the congregation declared: `rust#1.85.0` -> ("rust", "1.85.0").
-    let declared: Vec<DeclaredLang> = lang_targets::declared(config_units);
+    let declared: Vec<DeclaredLang> = targets::declared(config_units);
+    // What each dependency declares, which every target is held to.
+    let dependency_declarations = targets::dependency_declarations(&context.dependency_configs);
 
     let spec_version = config_units
         .iter()
@@ -180,27 +234,10 @@ fn generate_package(
     // `::` flattened to `-` so it is a valid crate name.
     let package_name = context.config.name.value.replace("::", "-");
 
-    // The working-tree schemas, used for `package_versions = "latest"`, by
-    // their canonical namespace (`a::b`, as the IR and the facts have it).
-    let live_schemas: Vec<(String, Vec<FrozenUnit>)> = context
-        .schema_contexts
-        .iter()
-        .filter_map(|sc| {
-            let sc = sc.borrow();
-            let units = sc.frozen_schema.borrow().clone()?;
-            Some((sc.namespace_joined(), units))
-        })
-        .collect();
-
-    // Which package each of them came from, as the compile stamped it.
-    let live_provenance: BTreeMap<String, Provenance> = context
-        .schema_contexts
-        .iter()
-        .map(|sc| {
-            let sc = sc.borrow();
-            (sc.namespace_joined(), sc.provenance.clone().into())
-        })
-        .collect();
+    // The working-tree schemas, used for `package_versions = "latest"`, and
+    // which package each of them came from.
+    let live_schemas = live_schemas(&context);
+    let live_provenance = live_provenance(&context);
 
     // The names the package gives its dependencies, from that.
     let live_dependencies: Vec<String> = live_provenance
@@ -246,35 +283,9 @@ fn generate_package(
 
     let mut written = 0usize;
     for t in &targets {
-        let mode = match t.mode.as_str() {
-            "code" => Mode::Code,
-            "lib" => Mode::Lib,
-            other => {
-                return Err(miette!(
-                    "target `{}`: mode `{other}` is not supported (available: `code`, `lib`)",
-                    t.language
-                ))
-            }
-        };
-
-        if mode == Mode::Lib && t.layout != gen_config::DEFAULT_LAYOUT {
-            let lands_at = if t.flatten {
-                "<out>/".to_string()
-            } else {
-                format!("<out>/{}/", t.language)
-            };
-            ui::warn(format!(
-                "target `{}`: `layout` (`{}`) has no effect in `lib` mode — the \
-                 crate lands at `{lands_at}`",
-                t.language, t.layout,
-            ));
-        }
-        if mode == Mode::Code && t.flatten {
-            ui::warn(format!(
-                "target `{}`: `flatten` has no effect in `code` mode — it only \
-                 changes where a `lib`-mode crate lands",
-                t.language
-            ));
+        let mode = t.mode;
+        for ignored in t.ignored_settings() {
+            ui::warn(ignored);
         }
 
         let (source, ext, connections_doc) = match &t.generator {
@@ -282,19 +293,12 @@ fn generate_package(
                 let (generator, description) = externals.get(path, t.timeout)?;
                 let info =
                     external::select(&generator.name, description, &t.language, &t.lang_version)?;
-                if let Some((dependency, written, minimum)) =
-                    lang_targets::dependency_minimum(&context, &t.language)
-                {
-                    if LangVersion::parse(&t.lang_version).is_some_and(|v| v < minimum) {
-                        return Err(miette!(
-                            "target `{}`: `{}#{}` is older than dependency `{dependency}` allows: \
-                             it declares `{}#{written}`",
-                            t.language,
-                            t.language,
-                            t.lang_version,
-                            t.language,
-                        ));
-                    }
+                if let Some(below) = targets::below_dependency(
+                    &dependency_declarations,
+                    &t.language,
+                    &t.lang_version,
+                ) {
+                    return Err(miette!("target `{}`: {below}", t.language));
                 }
 
                 let ext = info.ext.clone();
@@ -308,9 +312,9 @@ fn generate_package(
                 // for one named by a `[[generate.target]]`, so it says what to do
                 // about it: `only` is how a consumer whose binary can't produce a
                 // language says so on purpose.
-                let resolved: Resolved = match lang_targets::resolve(
+                let resolved: Resolved = match targets::resolve(
                     &registry,
-                    &context,
+                    &dependency_declarations,
                     &t.language,
                     &t.lang_version,
                 ) {
@@ -329,10 +333,12 @@ fn generate_package(
                     }
                     Err(e) => return Err(miette!("target `{}`: {e}", t.language)),
                 };
-                match lang_targets::unverified(&context, &t.language, &resolved) {
-                    Ok(Some(warning)) => ui::warn(warning),
-                    Ok(None) => {}
-                    Err(error) => return Err(miette!("target `{}`: {error}", t.language)),
+                if let Some(diagnostic) = targets::unverified(&t.language, &resolved) {
+                    match with_settings(&context, diagnostic) {
+                        Ok(Some(warning)) => ui::warn(warning),
+                        Ok(None) => {}
+                        Err(error) => return Err(miette!("target `{}`: {error}", t.language)),
+                    }
                 }
                 let ext = resolved.generator.ext.to_string();
                 let connections_doc =
@@ -349,20 +355,7 @@ fn generate_package(
             &live_provenance,
             config_units,
         )?;
-        if mode == Mode::Lib && versions.len() > 1 {
-            return Err(miette!(
-                "target `{}`: `lib` mode does not support multiple package versions yet",
-                t.language
-            ));
-        }
-        if mode == Mode::Code && versions.len() > 1 && !t.layout.contains("{{package_version}}") {
-            return Err(miette!(
-                "target `{}` selects {} versions but its `layout` has no \
-                 `{{{{package_version}}}}` — every version would write to the same paths",
-                t.language,
-                versions.len()
-            ));
-        }
+        t.check_version_count(versions.len())?;
         let multi = versions.len() > 1;
 
         // Each dependency linked as its own package (`dependencies = "link"`):
@@ -376,7 +369,7 @@ fn generate_package(
             (true, Some(outer)) => Some(outer),
             (true, None) => {
                 let crates = absolute(&match mode {
-                    Mode::Lib => lib_root(t),
+                    Mode::Lib => t.lib_root(),
                     Mode::Code => t.out.join(&t.language),
                 })?;
                 Some(own_linking.insert(Linking::new(crates.join(DEPS_DIR), t)))
@@ -387,7 +380,7 @@ fn generate_package(
                 // A path in a manifest is from the crate's root; in `code`
                 // mode, the note's is from `comline.toml`'s directory.
                 let from = absolute(&match mode {
-                    Mode::Lib => lib_root(t),
+                    Mode::Lib => t.lib_root(),
                     Mode::Code => work_dir.to_path_buf(),
                 })?;
                 plan_links(work_dir, &context, t, &from, &linking.dir)?
@@ -397,7 +390,12 @@ fn generate_package(
 
         let label = format!(
             "language: {}, version: {}, mode: {}",
-            t.language, t.lang_version, t.mode,
+            t.language,
+            t.lang_version,
+            match mode {
+                Mode::Code => "code",
+                Mode::Lib => "lib",
+            },
         );
 
         ui::detail(if ui::plain() {
@@ -461,7 +459,7 @@ fn generate_package(
                 if let Source::Builtin(resolved) = &source {
                     let options = features::Options::of(&request);
                     if let Some(refusal) =
-                        lang_targets::unsupported(&t.language, resolved, &request.schemas, &options)
+                        targets::unsupported(&t.language, resolved, &request.schemas, &options)
                     {
                         return Err(miette!("`{}` generator: {refusal}", t.language));
                     }
@@ -542,7 +540,7 @@ fn generate_package(
                 // `out` with `flatten = true`; the generator owns the layout
                 // inside it either way — `layout` itself never applies here.
                 Mode::Lib => {
-                    let root = lib_root(t);
+                    let root = t.lib_root();
                     for f in &files {
                         let dest = root.join(f.path_buf());
                         if !dry_run {
@@ -576,16 +574,6 @@ fn generate_package(
         format!("Generated {written} file(s)")
     });
     Ok(())
-}
-
-/// Where a `lib` target's crate lands: `<out>/<language>/`, or `out` itself
-/// with `flatten = true`. The generator owns the layout inside it.
-fn lib_root(t: &gen_config::ResolvedTarget) -> PathBuf {
-    if t.flatten {
-        t.out.clone()
-    } else {
-        t.out.join(&t.language)
-    }
 }
 
 /// The directory a package's linked dependencies' crates are generated into,

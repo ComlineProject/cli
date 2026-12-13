@@ -10,7 +10,6 @@ use comline_core::package::config::ir::frozen::FrozenUnit as ConfigUnit;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::ensure_project;
-use crate::gen_config::Destination;
 use crate::ui;
 use comline_codegen::config::{self as gen_config, ComlineToml, DeclaredLang, Overrides};
 
