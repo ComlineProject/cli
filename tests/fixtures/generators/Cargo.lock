@@ -84,7 +84,7 @@ source = "git+https://github.com/ComlineProject/specification?rev=14b33618fccc9f
 [[package]]
 name = "comline-codegen"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=9fcfa846595163ba893f5129abc9a0a3e5009bcc#9fcfa846595163ba893f5129abc9a0a3e5009bcc"
+source = "git+https://github.com/ComlineProject/generation?rev=e47b054b881d2077d61a7c85892e5d5f69810169#e47b054b881d2077d61a7c85892e5d5f69810169"
 dependencies = [
  "comline-core",
  "eyre",
@@ -98,7 +98,7 @@ dependencies = [
 [[package]]
 name = "comline-codegen-rust"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/comline-rust?rev=67993cca9a15a68f4a20cdd72861cc455134c4ce#67993cca9a15a68f4a20cdd72861cc455134c4ce"
+source = "git+https://github.com/ComlineProject/comline-rust?rev=5407a10786f6049de0381238c83eeb08c9677c32#5407a10786f6049de0381238c83eeb08c9677c32"
 dependencies = [
  "comline-codegen",
  "comline-core",
@@ -134,7 +134,7 @@ source = "git+https://github.com/ComlineProject/core?rev=bce5f3af11664e1869821ee
 [[package]]
 name = "comline-doc-html"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=9fcfa846595163ba893f5129abc9a0a3e5009bcc#9fcfa846595163ba893f5129abc9a0a3e5009bcc"
+source = "git+https://github.com/ComlineProject/generation?rev=e47b054b881d2077d61a7c85892e5d5f69810169#e47b054b881d2077d61a7c85892e5d5f69810169"
 dependencies = [
  "comline-codegen",
  "eyre",
@@ -145,7 +145,7 @@ dependencies = [
 [[package]]
 name = "comline-doc-markdown"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=9fcfa846595163ba893f5129abc9a0a3e5009bcc#9fcfa846595163ba893f5129abc9a0a3e5009bcc"
+source = "git+https://github.com/ComlineProject/generation?rev=e47b054b881d2077d61a7c85892e5d5f69810169#e47b054b881d2077d61a7c85892e5d5f69810169"
 dependencies = [
  "comline-codegen",
  "eyre",
