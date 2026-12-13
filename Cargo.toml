@@ -66,7 +66,7 @@ comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev =
 # Generating a package on disk: its history, the versions a target selects,
 # and the dependencies it links. Same generation rev as `comline-codegen`.
 comline-codegen-pipeline = { git = "https://github.com/ComlineProject/generation", rev = "f7d52c3b7a2cd4c9ea339cd9d039eba28304b594" }
-comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "7b38d2466ece6a5ece5080e4ae122c5f9220b63c", optional = true }
+comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "cad381592693651652508556ca77c6b015074e10", optional = true }
 comline-codegen-typescript = { git = "https://github.com/ComlineProject/comline-typescript", rev = "08c838cf8349aadc7336123e5620910fccf53160", optional = true }
 # `comline conformance`: the conformance runner (corpus loading, judging,
 # profile proofs) and its case format, a public spec. Pinned by git rev.

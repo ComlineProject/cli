@@ -15,4 +15,4 @@ publish = false
 comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "f7d52c3b7a2cd4c9ea339cd9d039eba28304b594" }
 comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "f7d52c3b7a2cd4c9ea339cd9d039eba28304b594" }
 comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "f7d52c3b7a2cd4c9ea339cd9d039eba28304b594" }
-comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "7b38d2466ece6a5ece5080e4ae122c5f9220b63c" }
+comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "cad381592693651652508556ca77c6b015074e10" }
