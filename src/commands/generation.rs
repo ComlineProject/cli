@@ -9,7 +9,7 @@
 //! `compile_package` — no `.comline/` write, no version bump. `"all"` or an
 //! explicit list reads committed versions from the CAS chain instead.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -21,17 +21,18 @@ use comline_codegen::config::{
     self as gen_config, ComlineToml, DeclaredLang, DependencySource, Overrides, VersionSpec,
 };
 use comline_codegen::docs::{self, Topic};
-use comline_codegen::protocol::{Description, Provenance, TargetLanguage};
+use comline_codegen::protocol::{Description, Provenance};
+use comline_codegen::request::{self, PackageVersion, Unmapped};
 use comline_codegen::targets::{self, TargetError};
 use comline_codegen::{
-    checks, features, GenerateRequest, LinkedPackage, Mode, PackageMeta, PackageSource, Registry,
-    Resolved, Unresolved,
+    checks, features, GenerateRequest, LinkedPackage, Mode, PackageSource, Registry, Resolved,
+    Unresolved,
 };
 use comline_core::diagnostics::{Diagnostic, Severity};
 use comline_core::package::build::{self, cas::ObjectStore};
 use comline_core::package::config::dependency::{DependencyConfig, DEPS_CACHE_DIR};
 use comline_core::package::config::ir::context::ProjectContext;
-use comline_core::package::config::ir::frozen::{self, FrozenUnit as ConfigUnit};
+use comline_core::package::config::ir::frozen::FrozenUnit as ConfigUnit;
 use comline_core::package::deps;
 use comline_core::schema::idl::constants::SCHEMA_EXTENSION;
 use comline_core::schema::ir::compiler::settings::severity::resolve_diagnostic_overrides;
@@ -142,9 +143,9 @@ struct GenVersion {
     /// store kept of it (`StoredProvenance`).
     provenance: BTreeMap<String, Provenance>,
 
-    /// The version's own `wire.format`: a built version keeps the format it
-    /// was built with.
-    wire_format: String,
+    /// The version's own frozen `config.idp`: a built version keeps the
+    /// `wire.format` it was built with.
+    config: Vec<ConfigUnit>,
 
     /// Where its facts come from (`comline_core::compat`), for a package that
     /// needs them: a built version's, or the working tree's.
@@ -207,32 +208,19 @@ fn generate_package(
     // What each dependency declares, which every target is held to.
     let dependency_declarations = targets::dependency_declarations(&context.dependency_configs);
 
-    let spec_version = config_units
-        .iter()
-        .find_map(|u| match u {
-            ConfigUnit::SpecificationVersion(v) => Some(v.to_string()),
-            _ => None,
-        })
-        .unwrap_or_default();
+    let spec_version = request::spec_version(config_units);
 
     // The wire profiles the package and its dependencies declare, each with its
     // suggested mappings: what a target's `wire` in comline.toml
     // override, beside the official ones every package sees.
-    let declared_wire: Vec<ConfigUnit> = config_units
-        .iter()
-        .chain(
+    let declared_wire = request::wire_declarations(
+        config_units.iter().chain(
             context
                 .dependency_configs
                 .iter()
                 .flat_map(|(_, units)| units),
-        )
-        .filter(|u| matches!(u, ConfigUnit::WireDeclaration { .. }))
-        .cloned()
-        .collect();
-
-    // Crate / package name for a `lib`-mode manifest — the congregation name,
-    // `::` flattened to `-` so it is a valid crate name.
-    let package_name = context.config.name.value.replace("::", "-");
+        ),
+    );
 
     // The working-tree schemas, used for `package_versions = "latest"`, and
     // which package each of them came from.
@@ -240,15 +228,7 @@ fn generate_package(
     let live_provenance = live_provenance(&context);
 
     // The names the package gives its dependencies, from that.
-    let live_dependencies: Vec<String> = live_provenance
-        .values()
-        .filter_map(|p| match p {
-            Provenance::Dependency(name) => Some(name.clone()),
-            _ => None,
-        })
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
+    let live_dependencies = request::dependency_names(&live_provenance);
 
     // A linked dependency's own generators aren't run (cli#191): they're
     // programs in its directory, which can be someone else's repository. Its
@@ -414,58 +394,37 @@ fn generate_package(
         }
 
         for gv in &versions {
-            let mut request = GenerateRequest {
-                mode,
-                schemas: gv.schemas.clone(),
-                package: PackageMeta {
-                    name: package_name.clone(),
-                    // An unbuilt working tree has no version yet; `0.0.0` keeps
-                    // the generated manifest valid.
-                    version: if gv.package_version.is_empty() {
-                        "0.0.0".to_string()
-                    } else {
-                        gv.package_version.clone()
-                    },
-                },
-                target: TargetLanguage {
-                    language: t.language.clone(),
-                    version: t.lang_version.clone(),
-                },
-                wire_format: gv.wire_format.clone(),
-                external_std: t.external_std,
-                async_api: t.async_api,
-                validate_on_decode: t.validate_on_decode,
-                // Filled just below.
-                wire: Default::default(),
-                facts: None,
-                dependencies: gv.dependencies.clone(),
-                provenance: gv.provenance.clone(),
-                linked: linked.clone(),
+            let package = PackageVersion {
+                name: &context.config.name.value,
+                version: &gv.package_version,
+                schemas: &gv.schemas,
+                provenance: &gv.provenance,
+                dependencies: &gv.dependencies,
+                config: &gv.config,
+                declared_wire: &declared_wire,
             };
             // The type each wire profile the package uses maps to in this
             // language: comline.toml's mapping, else the declaring package's
             // suggestion. One left with neither is refused here, by name.
-            if let Err(e) = comline_codegen::wire::fill(
-                &mut request,
-                comline_core::wire::official::units(),
-                &declared_wire,
-                &t.wire,
-            ) {
-                // A built-in generator's support table is what says why it
-                // can't take this package (TypeScript has no MessagePack
-                // codec, and a tracking link for it); a wire profile it has no
-                // mapping for is that same fact, so the table's refusal comes
-                // first, worded as the generator's own.
-                if let Source::Builtin(resolved) = &source {
-                    let options = features::Options::of(&request);
-                    if let Some(refusal) =
-                        targets::unsupported(&t.language, resolved, &request.schemas, &options)
-                    {
-                        return Err(miette!("`{}` generator: {refusal}", t.language));
+            let mut request = match request::request(&package, t, linked.clone()) {
+                Ok(request) => request,
+                Err(Unmapped { request, error }) => {
+                    // A built-in generator's support table is what says why it
+                    // can't take this package (TypeScript has no MessagePack
+                    // codec, and a tracking link for it); a wire profile it has
+                    // no mapping for is that same fact, so the table's refusal
+                    // comes first, worded as the generator's own.
+                    if let Source::Builtin(resolved) = &source {
+                        let options = features::Options::of(&request);
+                        if let Some(refusal) =
+                            targets::unsupported(&t.language, resolved, &request.schemas, &options)
+                        {
+                            return Err(miette!("`{}` generator: {refusal}", t.language));
+                        }
                     }
+                    return Err(miette!("target `{}`: {error}", t.language));
                 }
-                return Err(miette!("target `{}`: {e}", t.language));
-            }
+            };
             // Wire numbers and the rest of `comline.handshake@2`'s facts, from the
             // package's history: only for a package that needs them.
             request.facts = facts_for(work_dir, &context, &request, &gv.facts)
@@ -722,7 +681,7 @@ fn plan_links(
         let resolved = accept::quietly(|| deps::resolve(&dependency, work_dir, &cache_dir))
             .map_err(|e| core_err(&format!("dependency `{name}` doesn't resolve"), e))?;
         // Its crate's name, as its own generation names it.
-        let package = resolved.context.config.name.value.replace("::", "-");
+        let package = request::package_name(&resolved.context.config.name.value);
         let source = PackageSource::Path(relative(from, &dir.join(&package)));
         linked.insert(
             name.clone(),
@@ -828,13 +787,12 @@ fn expand_versions(
                 .as_ref()
                 .map(|e| e.commit.version.clone())
                 .unwrap_or_default();
-            let wire_format = frozen::wire_format(live_config).to_string();
             Ok(vec![GenVersion {
                 package_version,
                 schemas: live.to_vec(),
                 dependencies: live_dependencies.to_vec(),
                 provenance: live_provenance.clone(),
-                wire_format,
+                config: live_config.to_vec(),
                 facts: FactsSource::WorkingTree,
             }])
         }
@@ -908,7 +866,7 @@ fn gen_version_from_commit(
         schemas,
         dependencies,
         provenance,
-        wire_format: frozen::wire_format(&config).to_string(),
+        config,
         facts: FactsSource::Commit(*hash),
     })
 }
@@ -940,11 +898,8 @@ fn facts_for(
         FactsSource::WorkingTree => comline_core::compat::facts_of_working_tree(work_dir, context),
     }
     .map_err(|e| crate::error::from_core("working out the package's facts", e))?;
-    // The same fields under the same names: the generator protocol's mirror.
-
-    let facts = serde_json::to_value(&facts)
-        .and_then(serde_json::from_value)
-        .into_diagnostic()
+    let facts = request::facts_from_core(&facts)
+        .map_err(|e| miette!("{e:#}"))
         .wrap_err("the package's facts")?;
 
     Ok(Some(facts))
