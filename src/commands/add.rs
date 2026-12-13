@@ -322,6 +322,22 @@ fn entry_fields(dependency: &DependencyConfig) -> Result<Vec<(&'static str, Stri
     Ok(fields)
 }
 
+/// The entry for `name` as lines to paste by hand, when the edit couldn't be
+/// made safely.
+fn entry_lines(name: &str, fields: &[(&str, String)], indent: &str, step: &str) -> Vec<String> {
+    let mut lines = vec![format!("{indent}{name} = {{")];
+    lines.extend(fields.iter().map(|(key, value)| match *key {
+        // A pinned entry is a block: its lines are indented from the field's.
+        ACCEPT_UNVERIFIED => format!(
+            "{indent}{step}{key} = {}",
+            value.replace('\n', &format!("\n{indent}{step}"))
+        ),
+        _ => format!("{indent}{step}{key} = \"{value}\""),
+    }));
+    lines.push(format!("{indent}}}"));
+    lines
+}
+
 /// Whether `updated` declares exactly what was declared before plus
 /// `dependency`, as `comline check` will read it.
 fn verify(
