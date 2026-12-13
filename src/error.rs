@@ -16,6 +16,7 @@
 
 use std::path::PathBuf;
 
+use comline_codegen_pipeline::HistoryError;
 use comline_core::package::build::cas::migrate::MigrateError;
 use comline_core::package::build::cas::object_store::StoreError;
 use miette::Diagnostic;
@@ -116,6 +117,17 @@ pub fn from_core(context: &str, e: eyre::Report) -> miette::Report {
             | MigrateError::Leftover { .. }),
         ) => CliError::StoreRefused(refused.clone()).into(),
         _ => crate::commands::core_err(context, e),
+    }
+}
+
+/// A `comline-codegen-pipeline` error as the CLI reports it: its
+/// preconditions ([`HistoryError`]) become [`CliError::NothingBuilt`] and
+/// [`CliError::Store`], exit 2 with the store's help; anything else as it is.
+pub fn from_pipeline(report: miette::Report) -> miette::Report {
+    match report.downcast::<HistoryError>() {
+        Ok(HistoryError::NothingBuilt(path)) => CliError::NothingBuilt(path).into(),
+        Ok(HistoryError::Store(store)) => CliError::Store(store).into(),
+        Err(report) => report,
     }
 }
 
