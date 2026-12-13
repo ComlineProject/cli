@@ -2037,7 +2037,9 @@ fn generate_deps_generates_a_path_dependencys_crate_again() {
         .args(["generation", "--target", "rust", "--generate-deps"])
         .assert()
         .success();
-    assert!(fs::read_to_string(&geo).unwrap().contains("pub struct Point"));
+    assert!(fs::read_to_string(&geo)
+        .unwrap()
+        .contains("pub struct Point"));
 
     fs::write(&geo, "// edited\n").unwrap();
     comline_cmd()
@@ -2045,7 +2047,9 @@ fn generate_deps_generates_a_path_dependencys_crate_again() {
         .args(["generation", "--target", "rust", "--generate-deps"])
         .assert()
         .success();
-    assert!(fs::read_to_string(&geo).unwrap().contains("pub struct Point"));
+    assert!(fs::read_to_string(&geo)
+        .unwrap()
+        .contains("pub struct Point"));
     generate_rust(&app).success();
 }
 
