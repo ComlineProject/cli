@@ -213,6 +213,13 @@ fn generate_package(
         .into_iter()
         .collect();
 
+    // A linked dependency's own generators aren't run (cli#191): they're
+    // programs in its directory, which can be someone else's repository. Its
+    // crate is generated with the package's generator instead, set below.
+    if linking.is_some() {
+        drop_own_generators(&mut cfg);
+    }
+
     // External generators, described once each. A target that names one
     // and no `language` takes the one language it offers.
     let mut externals = Externals::default();
@@ -227,7 +234,13 @@ fn generate_package(
         }
     }
 
-    let targets = gen_config::resolve(&cfg, &declared, work_dir, overrides)?;
+    let mut targets = gen_config::resolve(&cfg, &declared, work_dir, overrides)?;
+    if let Some(linking) = &linking {
+        for t in &mut targets {
+            t.generator = linking.generator.clone();
+            t.timeout = linking.timeout;
+        }
+    }
 
     let registry = generator_registry();
 
@@ -366,7 +379,7 @@ fn generate_package(
                     Mode::Lib => lib_root(t),
                     Mode::Code => t.out.join(&t.language),
                 })?;
-                Some(own_linking.insert(Linking::new(crates.join(DEPS_DIR))))
+                Some(own_linking.insert(Linking::new(crates.join(DEPS_DIR), t)))
             }
         };
         let (linked, to_generate) = match &linking_here {
@@ -584,6 +597,11 @@ const DEPS_DIR: &str = "deps";
 struct Linking {
     /// Where each crate goes, as `<dir>/<package>/`.
     dir: PathBuf,
+    /// The generator each crate is generated with: the package's own for the
+    /// target (`None`, the built-in), never a dependency's.
+    generator: Option<PathBuf>,
+    /// The package's wall-time limit for `generator`.
+    timeout: Duration,
     /// Each package generated so far, by its crate name, with the directory
     /// it was generated from.
     generated: BTreeMap<String, PathBuf>,
@@ -600,9 +618,13 @@ struct LinkedCrate {
 }
 
 impl Linking {
-    fn new(dir: PathBuf) -> Self {
+    /// Crates under `dir`, generated with the package's target `t`'s
+    /// generator.
+    fn new(dir: PathBuf, t: &gen_config::ResolvedTarget) -> Self {
         Self {
             dir,
+            generator: t.generator.clone(),
+            timeout: t.timeout,
             generated: BTreeMap::new(),
         }
     }
@@ -652,6 +674,28 @@ impl Linking {
         generate_package(&krate.source, &overrides, dry_run, list, Some(self))
             .wrap_err_with(|| format!("generating the crate of dependency `{}`", krate.name))
     }
+}
+
+/// Drop every `generator` a linked dependency's `comline.toml` names, saying
+/// so: they aren't run. A target that names one and no `language` is dropped
+/// whole, as its language would come from running it; a declared language
+/// then takes the `[generate]` defaults.
+fn drop_own_generators(cfg: &mut ComlineToml) {
+    cfg.generate.targets.retain_mut(|t| {
+        let Some(generator) = t.generator.take() else {
+            return true;
+        };
+        let language = match t.language.is_empty() {
+            true => "its language".to_string(),
+            false => format!("`{}`", t.language),
+        };
+        ui::warn(format!(
+            "the dependency's `generator = \"{generator}\"` for {language} isn't run: a linked \
+             dependency's crate is generated with the package's own generator (cli#191)"
+        ));
+        t.timeout = None;
+        !t.language.is_empty()
+    });
 }
 
 /// For each dependency the package declares, the package it's linked to,

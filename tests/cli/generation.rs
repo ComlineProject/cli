@@ -1771,6 +1771,67 @@ fn a_linked_dependency_can_be_a_crate_given_in_comline_toml() {
     );
 }
 
+/// A linked dependency's own `generator` isn't run (cli#191): it's a program
+/// from the dependency's directory. Its crate is generated with the package's
+/// generator, the built-in here, and the run says what it left out - a target
+/// with no `language` too, whose language only running it would tell.
+#[cfg(unix)]
+#[test]
+fn a_linked_dependencys_own_generator_isnt_run() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let app = app_with_a_chain_of_dependencies(temp.path());
+    let ran = temp.path().join("ran.txt");
+    for (dependency, target) in [
+        ("shared", "language = \"rust\"\ngenerator = \"./gen.sh\"\n"),
+        ("base", "generator = \"./gen.sh\"\n"),
+    ] {
+        let dir = temp.path().join(dependency);
+        let script = dir.join("gen.sh");
+        fs::write(
+            &script,
+            format!("#!/bin/sh\necho {dependency} >> '{}'\n", ran.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(
+            dir.join("comline.toml"),
+            format!("[[generate.target]]\n{target}"),
+        )
+        .unwrap();
+    }
+
+    comline_cmd()
+        .current_dir(&app)
+        .args([
+            "generation",
+            "--target",
+            "rust",
+            "--mode",
+            "lib",
+            "--dependencies",
+            "link",
+        ])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(
+            "the dependency's `generator = \"./gen.sh\"` for `rust` isn't run",
+        ))
+        .stderr(predicate::str::contains(
+            "the dependency's `generator = \"./gen.sh\"` for its language isn't run",
+        ));
+
+    assert!(
+        !ran.exists(),
+        "a dependency's generator ran: {}",
+        fs::read_to_string(&ran).unwrap_or_default()
+    );
+    let rust = app.join("generated/rust");
+    assert!(rust.join("deps/shared/src/geo.rs").exists());
+    assert!(rust.join("deps/base/src/units.rs").exists());
+}
+
 /// A generator that can't link refuses, and leaves no dependency crate
 /// written either.
 #[test]
