@@ -335,7 +335,10 @@ fn generate_package(
             &live_provenance,
             config_units,
         )?;
-        t.check_version_count(versions.len())?;
+        t.check_version_count(
+            versions.len(),
+            versions.iter().any(|v| !v.dependencies.is_empty()),
+        )?;
         let multi = versions.len() > 1;
 
         // Each dependency linked as its own package (`dependencies = "link"`):

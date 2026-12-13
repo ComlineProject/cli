@@ -1853,3 +1853,30 @@ fn a_generator_that_cant_link_refuses_before_anything_is_written() {
         .stderr(predicate::str::contains("linked dependencies"));
     assert!(!app.join("generated").exists());
 }
+
+/// cli#192: linked, every version would link to the one crate generated from
+/// the dependency's working tree, which an older version's code doesn't
+/// build against. Refused before anything is written.
+#[test]
+fn several_versions_with_linked_dependencies_are_refused() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = app_with_a_chain_of_dependencies(temp.path());
+    built_twice(&app);
+    fs::write(
+        app.join("comline.toml"),
+        "[generate]\npackage_versions = \"all\"\ndependencies = \"link\"\n\
+         layout = \"{{language}}/{{package_version}}/{{namespace}}.{{ext}}\"\n",
+    )
+    .unwrap();
+
+    comline_cmd()
+        .current_dir(&app)
+        .args(["generation", "--target", "rust"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "selects 2 versions with `dependencies = \"link\"`",
+        ))
+        .stderr(predicate::str::contains("dependencies = \"inline\""));
+    assert!(!app.join("generated").exists(), "nothing is written");
+}
