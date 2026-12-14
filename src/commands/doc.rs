@@ -41,9 +41,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use comline_codegen::config::{
-    ComlineToml, Doc, DocVersions, DEFAULT_DOC_FORMATS, DEFAULT_DOC_OUT,
-};
+use comline_codegen::config::{Doc, DocVersions, DEFAULT_DOC_FORMATS, DEFAULT_DOC_OUT};
 use comline_codegen::protocol::{
     self, Description, FileOut, RenderOptions, RenderRequest, SiteVersion, VersionKind,
 };
@@ -58,7 +56,7 @@ use comline_core::schema::ir::frozen::unit::FrozenUnit;
 use miette::{miette, IntoDiagnostic, Result, WrapErr};
 use serde::{Deserialize, Serialize};
 
-use crate::commands::{core_err, ensure_package};
+use crate::commands::{core_err, locate};
 use crate::{external, history, ui};
 
 /// The command line's say, each overriding its `[doc]` key.
@@ -108,7 +106,11 @@ struct Version {
 
 /// Where the docs go and in which formats: the command line, else `[doc]`,
 /// else the defaults.
-fn out_and_formats(work_dir: &Path, cfg: &Doc, flags: &Flags) -> Result<(PathBuf, Vec<String>)> {
+pub(crate) fn out_and_formats(
+    work_dir: &Path,
+    cfg: &Doc,
+    flags: &Flags,
+) -> Result<(PathBuf, Vec<String>)> {
     let out = match (&flags.out, &cfg.out) {
         (Some(out), _) => work_dir.join(out),
         (None, Some(out)) => work_dir.join(out),
@@ -169,14 +171,19 @@ fn open_file(path: &Path, format: &str) {
 
 /// `comline doc open [FORMAT]`: open the generated docs, rendering the
 /// format first only when its index isn't there.
-pub fn open(work_dir: &Path, out: Option<PathBuf>, format: Option<String>) -> Result<()> {
-    ensure_package(work_dir)?;
-    let cfg = ComlineToml::load(work_dir)?.doc;
+pub fn open(
+    work_dir: &Path,
+    config: Option<&Path>,
+    out: Option<PathBuf>,
+    format: Option<String>,
+) -> Result<()> {
+    let located = locate(work_dir, config)?;
+    let cfg = located.toml.doc;
     let flags = Flags {
         out,
         ..Flags::default()
     };
-    let (out, configured) = out_and_formats(work_dir, &cfg, &flags)?;
+    let (out, configured) = out_and_formats(&located.dir, &cfg, &flags)?;
     // Without a format, HTML wins when it's configured or already rendered:
     // `comline doc --format html` leaves no trace in `[doc] formats`.
     let html_rendered = out.join("html").join("index.html").is_file();
@@ -193,6 +200,7 @@ pub fn open(work_dir: &Path, out: Option<PathBuf>, format: Option<String>) -> Re
     } else {
         run(
             work_dir,
+            config,
             Flags {
                 out: flags.out,
                 formats: vec![format.clone()],
@@ -204,13 +212,17 @@ pub fn open(work_dir: &Path, out: Option<PathBuf>, format: Option<String>) -> Re
     Ok(())
 }
 
-pub fn run(work_dir: &Path, flags: Flags) -> Result<()> {
-    ensure_package(work_dir)?;
+/// `comline doc`: the package the nearest `comline.toml` generates (or
+/// `--config`'s), with that file's `[doc]`. Its paths (`out`, `renderer`)
+/// are from the file's directory; the versions are the package's.
+pub fn run(work_dir: &Path, config: Option<&Path>, flags: Flags) -> Result<()> {
+    let located = locate(work_dir, config)?;
+    let work_dir = located.package.as_path();
     history::ensure_readable(work_dir)?;
-    let cfg = ComlineToml::load(work_dir)?.doc;
-    let (out, formats) = out_and_formats(work_dir, &cfg, &flags)?;
+    let cfg = located.toml.doc;
+    let (out, formats) = out_and_formats(&located.dir, &cfg, &flags)?;
     let changelog_from = flags.changelog_from.or(cfg.changelog_from.clone());
-    let renderers = Renderers::new(work_dir, &cfg)?;
+    let renderers = Renderers::new(&located.dir, &cfg)?;
 
     if let Some(spec) = &flags.version {
         let mut version = frozen_version(work_dir, spec)?;

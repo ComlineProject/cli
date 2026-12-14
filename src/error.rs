@@ -16,11 +16,13 @@
 
 use std::path::PathBuf;
 
-use comline_codegen_pipeline::HistoryError;
+use comline_codegen_pipeline::{ConfigError, HistoryError};
 use comline_core::package::build::cas::migrate::MigrateError;
 use comline_core::package::build::cas::object_store::StoreError;
 use miette::Diagnostic;
 use thiserror::Error;
+
+use crate::ui;
 
 /// The command ran but failed (build error, unresolved diff ref, …).
 pub const EXIT_FAILURE: i32 = 1;
@@ -37,6 +39,42 @@ pub enum CliError {
         "run `comline package new <name>` to scaffold one, or pass `--path <dir>`"
     ))]
     NotAPackage(PathBuf),
+
+    /// A command that changes a package, run in a consumer's directory: its
+    /// `comline.toml` generates a package that lives elsewhere (docs#217).
+    /// Each path as typed from the current directory.
+    #[error("`{dir}` is not a package: `{file}` generates the package in `{package}`")]
+    #[diagnostic(help("run this in `{package}`, or pass `--path {package}`"))]
+    NotThePackage {
+        dir: String,
+        file: String,
+        package: String,
+    },
+
+    /// A command that reads `comline.toml` found neither it nor a package,
+    /// from where it ran up.
+    #[error("no comline.toml or config.idp in `{}` or above", .0.display())]
+    #[diagnostic(help(
+        "run this in a package or a directory with a comline.toml, or pass `--path <dir>`. \
+         To start one here: `comline package init` makes this directory a package, \
+         `comline config init --package <dir>` writes a comline.toml that generates one"
+    ))]
+    NothingFound(PathBuf),
+
+    /// `comline config init` outside a package, with no terminal to ask on
+    /// and no `--package`.
+    #[error("`{}` is not a package, so its comline.toml has to name the package it generates", .0.display())]
+    #[diagnostic(help(
+        "pass `--package <dir>`, or run this on a terminal to be asked; in a package's own \
+         directory, it writes that package's comline.toml"
+    ))]
+    PackageRequired(PathBuf),
+
+    /// A `comline.toml` whose package has no `config.idp`.
+    /// Each path as typed from the current directory.
+    #[error("`{file}` generates the package in `{package}`, which has no config.idp")]
+    #[diagnostic(help("fix its `package`, or create the package there"))]
+    NoPackage { file: String, package: String },
 
     #[error("no builds found in `{}` — run `comline package build` first", .0.display())]
     NothingBuilt(PathBuf),
@@ -129,10 +167,29 @@ pub fn from_pipeline(report: miette::Report) -> miette::Report {
     }
 }
 
+/// A [`locate`](comline_codegen_pipeline::locate) error as the CLI reports
+/// it: [`CliError::NothingFound`] and [`CliError::NoPackage`], exit 2, with
+/// what to do; anything else (a `comline.toml` that doesn't parse) as it is.
+pub fn from_locate(report: miette::Report) -> miette::Report {
+    match report.downcast::<ConfigError>() {
+        Ok(ConfigError::NotFound(dir)) => CliError::NothingFound(dir).into(),
+        Ok(ConfigError::NoPackage { file, package }) => CliError::NoPackage {
+            file: ui::from_here(&file),
+            package: ui::from_here(&package),
+        }
+        .into(),
+        Err(report) => report,
+    }
+}
+
 /// Map a finished-command error to its process exit code.
 pub fn exit_code_for(report: &miette::Report) -> i32 {
     match report.downcast_ref::<CliError>() {
         Some(CliError::NotAPackage(_)) => EXIT_PRECONDITION,
+        Some(CliError::NotThePackage { .. }) => EXIT_PRECONDITION,
+        Some(CliError::NothingFound(_)) => EXIT_PRECONDITION,
+        Some(CliError::NoPackage { .. }) => EXIT_PRECONDITION,
+        Some(CliError::PackageRequired(_)) => EXIT_PRECONDITION,
         Some(CliError::NothingBuilt(_)) => EXIT_PRECONDITION,
         Some(CliError::Store(_)) => EXIT_PRECONDITION,
         Some(CliError::StoreRefused(_)) => EXIT_PRECONDITION,

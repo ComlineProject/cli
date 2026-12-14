@@ -1,7 +1,9 @@
 //! `comline generation clean` — remove generated code.
 //!
 //! Only the output of `comline generation`. The `.comline/` store (the version
-//! history) is left alone — `comline store reset` starts a new one.
+//! history) is left alone — `comline store reset` starts a new one. Like
+//! `generation`, it reads the nearest `comline.toml` (or `--config`'s), and
+//! the declared languages from the package that file generates.
 
 use std::path::{Path, PathBuf};
 
@@ -9,16 +11,23 @@ use comline_core::package::build;
 use comline_core::package::config::ir::frozen::FrozenUnit as ConfigUnit;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use crate::commands::ensure_package;
+use crate::commands::locate;
 use crate::ui;
-use comline_codegen::config::{self as gen_config, ComlineToml, DeclaredLang, Overrides};
+use comline_codegen::config::{self as gen_config, DeclaredLang, Overrides};
+use comline_codegen_pipeline::locate::Located;
 
-pub fn run(work_dir: &Path, dry_run: bool, target: Option<&str>) -> Result<()> {
-    ensure_package(work_dir)?;
+pub fn run(
+    work_dir: &Path,
+    config: Option<&Path>,
+    dry_run: bool,
+    target: Option<&str>,
+) -> Result<()> {
+    let located = locate(work_dir, config)?;
+    let out_dir = located.dir.clone();
 
-    ui::step(format!("Cleaning{}", ui::at_path(work_dir)));
+    ui::step(format!("Cleaning{}", ui::at_path(&out_dir)));
 
-    let mut targets: Vec<PathBuf> = generated_files_for(work_dir, target)?;
+    let mut targets: Vec<PathBuf> = generated_files_for(located, target)?;
     targets.sort();
     targets.dedup();
 
@@ -28,7 +37,7 @@ pub fn run(work_dir: &Path, dry_run: bool, target: Option<&str>) -> Result<()> {
     }
 
     for target in &targets {
-        let shown = target.strip_prefix(work_dir).unwrap_or(target).display();
+        let shown = target.strip_prefix(&out_dir).unwrap_or(target).display();
         if dry_run {
             ui::detail(format!("would remove {shown}"));
             continue;
@@ -49,20 +58,20 @@ pub fn run(work_dir: &Path, dry_run: bool, target: Option<&str>) -> Result<()> {
 /// it resolves it (`comline.toml` `[generate]`, else the congregation's
 /// declared languages). For each target this is the whole output root when it is
 /// a real sub-directory, otherwise the individual rendered files. Empty if the
-/// package does not currently compile or `comline.toml` does not parse.
+/// package does not currently compile.
 ///
 /// `target` narrows it to one language (`--target`), matched the way
 /// `generation --target` matches it. A language no target matches is an error;
 /// with no `target`, nothing here fails.
-fn generated_files_for(work_dir: &Path, target: Option<&str>) -> Result<Vec<PathBuf>> {
-    let cfg = match ComlineToml::load(work_dir) {
-        Ok(cfg) => cfg,
-        Err(e) => {
-            ui::note(format!("skipping generated-file cleanup: {e}"));
-            return Ok(Vec::new());
-        }
-    };
-    let Ok(context) = build::compile_package(work_dir) else {
+fn generated_files_for(located: Located, target: Option<&str>) -> Result<Vec<PathBuf>> {
+    let Located {
+        toml: cfg,
+        dir: work_dir,
+        package,
+        ..
+    } = located;
+    let work_dir = work_dir.as_path();
+    let Ok(context) = build::compile_package(&package) else {
         ui::note("skipping generated-file cleanup: package does not compile");
         return Ok(Vec::new());
     };

@@ -12,6 +12,7 @@ mod build;
 mod check;
 mod clean;
 mod conformance;
+mod consumer;
 mod diff;
 mod doc;
 mod end_to_end;

@@ -1,13 +1,11 @@
 //! `comline package new` and `init` — scaffold a package, in a new directory
-//! or the current one — and `comline config init`, which writes the
-//! `comline.toml` they write.
+//! or the current one.
 
 use std::path::Path;
 use std::process::Command;
 
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use crate::commands::ensure_package;
 use crate::commands::generation::generator_registry;
 use crate::ui;
 
@@ -40,7 +38,7 @@ docs/api/html/
 /// Which languages get generated always comes from `config.idp`; this file
 /// only says where each lands. Everything here is commented by default, so a
 /// new package writes to `generated/{{language}}/{{namespace}}.{{ext}}`.
-const COMLINE_TOML: &str = "\
+pub(crate) const COMLINE_TOML: &str = "\
 #:schema https://comlineproject.github.io/docs/schemas/comline-toml/0.x.json
 # comline.toml — where `comline generation` writes code, and how.
 #
@@ -168,19 +166,6 @@ pub fn init(work_dir: &Path, name: Option<&str>, git: bool) -> Result<()> {
 
     ui::success(format!("Created package {package}"));
     ui::detail("next: comline package build");
-    Ok(())
-}
-
-/// `comline config init`: the `comline.toml` [`run`] writes, into the
-/// package at `work_dir`. Never over one that exists.
-pub fn config_init(work_dir: &Path) -> Result<()> {
-    ensure_package(work_dir)?;
-    let path = work_dir.join("comline.toml");
-    if path.exists() {
-        return Err(miette::miette!("`{}` already exists", path.display()));
-    }
-    write(&path, COMLINE_TOML)?;
-    ui::success(format!("Wrote {}", path.display()));
     Ok(())
 }
 

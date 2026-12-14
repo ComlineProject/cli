@@ -34,7 +34,9 @@ pub fn run(work_dir: &Path, watching: bool, reconcile: Option<&str>) -> Result<(
         mark_diverged(work_dir, other)?;
     }
     if watching {
-        watch::run(work_dir, "build", || build_once(work_dir, false))
+        watch::run(&watch::paths(work_dir, None), "build", || {
+            build_once(work_dir, false)
+        })
     } else {
         build_asking(work_dir)
     }

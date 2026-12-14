@@ -7,6 +7,7 @@ pub mod build;
 pub mod check;
 pub mod clean;
 pub mod completions;
+pub mod config;
 pub mod conformance;
 pub mod diff;
 pub mod doc;
@@ -24,17 +25,47 @@ pub mod targets;
 
 use std::path::Path;
 
+use comline_codegen_pipeline::locate::Located;
 use miette::Result;
 
-use crate::error::CliError;
+use crate::error::{self, CliError};
+use crate::ui;
 
-/// Fail with [`CliError::NotAPackage`] unless `dir` contains a `config.idp`.
+/// Fail unless `dir` contains a `config.idp`: for the commands that change a
+/// package or its history, which run in the package's own directory. In a
+/// consumer's directory ([`CliError::NotThePackage`]) the error names the
+/// package its `comline.toml` generates; anywhere else it's
+/// [`CliError::NotAPackage`].
 pub fn ensure_package(dir: &Path) -> Result<()> {
     if comline_core::package::config::is_package_path(dir) {
-        Ok(())
-    } else {
-        Err(CliError::NotAPackage(dir.to_path_buf()).into())
+        return Ok(());
     }
+    if let Ok(Located {
+        file: Some(file),
+        package,
+        ..
+    }) = Located::find(dir)
+    {
+        return Err(CliError::NotThePackage {
+            dir: ui::from_here(dir),
+            file: ui::from_here(&file),
+            package: ui::from_here(&package),
+        }
+        .into());
+    }
+    Err(CliError::NotAPackage(dir.to_path_buf()).into())
+}
+
+/// The `comline.toml` a command that reads it works from, and the package it
+/// generates (docs#217): `config`'s file (`--config`), or the nearest
+/// `comline.toml` from `work_dir` up, or a package there with no file of its
+/// own.
+pub fn locate(work_dir: &Path, config: Option<&Path>) -> Result<Located> {
+    match config {
+        Some(file) => Located::file(file),
+        None => Located::find(work_dir),
+    }
+    .map_err(error::from_locate)
 }
 
 /// Wrap a `comline-core` (`eyre`) error as a `miette` one for the reporting

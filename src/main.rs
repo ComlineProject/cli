@@ -131,6 +131,8 @@ fn run(cli: Cli) -> Result<()> {
             .map_err(|e| miette::miette!("failed to determine the current directory: {e}"))?,
     };
 
+    let config = cli.config.as_deref();
+
     match cli.command {
         Commands::Package { command } => match command {
             PackageCommand::New { name, git } => commands::new::run(&work_dir, &name, git),
@@ -149,7 +151,11 @@ fn run(cli: Cli) -> Result<()> {
             } => commands::release::run(&work_dir, version.as_deref(), raise, reason, yes),
         },
         Commands::Config { command } => match command {
-            ConfigCommand::Init => commands::new::config_init(&work_dir),
+            ConfigCommand::Init { package } => {
+                commands::config::init(&work_dir, package.as_deref())
+            }
+            ConfigCommand::Show => commands::config::show(&work_dir, config),
+            ConfigCommand::Check => commands::config::check(&work_dir, config),
         },
         Commands::Fix { edition, dry_run } => commands::fix::run(&work_dir, edition, dry_run),
         Commands::Fmt {
@@ -158,7 +164,7 @@ fn run(cli: Cli) -> Result<()> {
             print_config,
             explain,
         } => commands::fmt::run(&work_dir, &paths, check, print_config, explain),
-        Commands::Inspect { json } => commands::inspect::run(&work_dir, json),
+        Commands::Inspect { json } => commands::inspect::run(&work_dir, config, json),
         Commands::Doc {
             out,
             doc_version,
@@ -167,9 +173,12 @@ fn run(cli: Cli) -> Result<()> {
             open,
             command,
         } => match command {
-            Some(cli::DocCommand::Open { format }) => commands::doc::open(&work_dir, out, format),
+            Some(cli::DocCommand::Open { format }) => {
+                commands::doc::open(&work_dir, config, out, format)
+            }
             None => commands::doc::run(
                 &work_dir,
+                config,
                 commands::doc::Flags {
                     out,
                     version: doc_version,
@@ -182,7 +191,7 @@ fn run(cli: Cli) -> Result<()> {
         Commands::Generation {
             command: Some(GenerationCommand::Clean { dry_run, target }),
             ..
-        } => commands::clean::run(&work_dir, dry_run, target.as_deref()),
+        } => commands::clean::run(&work_dir, config, dry_run, target.as_deref()),
         Commands::Generation {
             target,
             out,
@@ -214,7 +223,7 @@ fn run(cli: Cli) -> Result<()> {
                 generate_dependencies: generate_deps,
                 ..Default::default()
             };
-            commands::generation::run(&work_dir, &overrides, dry_run, list, watch)
+            commands::generation::run(&work_dir, config, &overrides, dry_run, list, watch)
         }
         Commands::Store { command } => match command {
             StoreCommand::Status => commands::store::status(&work_dir),
@@ -262,7 +271,7 @@ fn run(cli: Cli) -> Result<()> {
                     .map(|(commit, version)| commands::pin::Move { commit, version });
                 commands::pin::run(&work_dir, &name, to, accept_unverified)
             }
-            DepsCommand::List { json } => commands::list::run(&work_dir, json),
+            DepsCommand::List { json } => commands::list::run(&work_dir, config, json),
             DepsCommand::Remove { name, dry_run } => {
                 commands::remove::run(&work_dir, &name, dry_run)
             }

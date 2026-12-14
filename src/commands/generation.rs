@@ -1,7 +1,9 @@
 //! `comline generation` — validate, then write generated code for each target.
 //!
 //! Output location, layout, mode and version selection come from `comline.toml`
-//! `[generate]` (`--out` / `--layout` / `--mode` override per run). The target
+//! `[generate]` (`--out` / `--layout` / `--mode` override per run): the
+//! nearest one, or `--config`'s. When it names its `package`, that package is
+//! generated into the file's own tree (docs#217). The target
 //! list comes from `[[generate.target]]` there, or — if none is listed — from
 //! `code_generation.languages` in `config.idp`.
 //!
@@ -22,11 +24,12 @@ use comline_codegen::config::Overrides;
 use comline_codegen::protocol::{Description, GenerateRequest, Response};
 use comline_codegen::{Mode, Registry};
 use comline_codegen_pipeline::generate::{self, Described, Event, Host, Plan};
+use comline_codegen_pipeline::locate::Located;
 use comline_core::schema::idl::constants::SCHEMA_EXTENSION;
 use indicatif::ProgressBar;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use crate::commands::ensure_package;
+use crate::commands::locate;
 use crate::external::External;
 use crate::{error, ui, watch};
 
@@ -49,30 +52,33 @@ pub(crate) fn generator_registry() -> Registry {
 
 pub fn run(
     work_dir: &Path,
+    config: Option<&Path>,
     overrides: &Overrides,
     dry_run: bool,
     list: bool,
     watching: bool,
 ) -> Result<()> {
-    ensure_package(work_dir)?;
+    let located = locate(work_dir, config)?;
 
     if watching {
-        watch::run(work_dir, "generate", || {
-            generate_once(work_dir, overrides, dry_run, list)
+        let paths = watch::paths(&located.package, located.file.as_deref());
+        // Found again on every run: the file may have changed.
+        watch::run(&paths, "generate", || {
+            generate_once(locate(work_dir, config)?, overrides, dry_run, list)
         })
     } else {
-        generate_once(work_dir, overrides, dry_run, list)
+        generate_once(located, overrides, dry_run, list)
     }
 }
 
-fn generate_once(work_dir: &Path, overrides: &Overrides, dry_run: bool, list: bool) -> Result<()> {
+fn generate_once(located: Located, overrides: &Overrides, dry_run: bool, list: bool) -> Result<()> {
     let registry = generator_registry();
     let mut host = CliHost {
         dry_run,
         externals: Vec::new(),
         spinner: None,
     };
-    let generated = generate::generate_package(work_dir, overrides, &registry, &mut host);
+    let generated = generate::generate_package(located, overrides, &registry, &mut host);
     if let Some(spinner) = host.spinner.take() {
         ui::finish_spinner(spinner);
     }
@@ -119,7 +125,7 @@ fn write_plan(plan: &Plan, dry_run: bool, list: bool) -> Result<usize> {
                     write_file(&file.dest, &file.contents)?;
                 }
                 if list {
-                    let shown = ui::shown_path(&target.package, &file.dest);
+                    let shown = ui::shown_path(&target.config, &file.dest);
                     match &file.schema {
                         // The schema each file came from, which the tree
                         // can't show - the one thing `--list` has that the
@@ -142,7 +148,7 @@ fn write_plan(plan: &Plan, dry_run: bool, list: bool) -> Result<usize> {
                 written += 1;
             }
             if !list {
-                ui::tree(&target.package, &destinations);
+                ui::tree(&target.config, &destinations);
             }
         }
     }
