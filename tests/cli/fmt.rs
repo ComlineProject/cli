@@ -144,7 +144,7 @@ fn without_a_project_or_paths_fails_with_precondition_code() {
         .assert()
         .failure()
         .code(2)
-        .stderr(predicate::str::contains("is not a Comline project"));
+        .stderr(predicate::str::contains("is not a Comline package"));
 
     // A file can be formatted outside a project.
     fs::write(temp.path().join("loose.ids"), MESSY).unwrap();

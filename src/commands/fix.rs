@@ -17,13 +17,13 @@ use comline_core::package::config::idl::grammar::{self as config_grammar, Key};
 use comline_core::schema::idl::vocabulary;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use crate::commands::ensure_project;
+use crate::commands::ensure_package;
 use crate::ui;
 
 const CONFIG: &str = "config.idp";
 
 pub fn run(work_dir: &Path, to: Option<u8>, dry_run: bool) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
     ui::step(format!(
         "{}{}",
         if dry_run {

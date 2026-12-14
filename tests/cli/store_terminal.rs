@@ -224,7 +224,7 @@ fn build_asks_to_finish_an_interrupted_migration_and_a_yes_migrates_and_builds()
 
     assert_eq!(code, 0, "{output}");
     assert!(output.contains("Migrated the store"), "{output}");
-    assert!(output.contains("Project built"), "{output}");
+    assert!(output.contains("Package built"), "{output}");
     assert!(stamp(&project).exists());
     assert!(!project.join(".comline.migrating").exists());
     assert!(

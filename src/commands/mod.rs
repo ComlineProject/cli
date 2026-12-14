@@ -29,12 +29,12 @@ use miette::Result;
 
 use crate::error::CliError;
 
-/// Fail with [`CliError::NotAProject`] unless `dir` contains a `config.idp`.
-pub fn ensure_project(dir: &Path) -> Result<()> {
+/// Fail with [`CliError::NotAPackage`] unless `dir` contains a `config.idp`.
+pub fn ensure_package(dir: &Path) -> Result<()> {
     if comline_core::package::config::is_package_path(dir) {
         Ok(())
     } else {
-        Err(CliError::NotAProject(dir.to_path_buf()).into())
+        Err(CliError::NotAPackage(dir.to_path_buf()).into())
     }
 }
 

@@ -23,7 +23,7 @@ use comline_core::schema::ir::unverified::pin::{self, Acceptance, Live, Pins};
 use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::add::declared_dependencies;
-use crate::commands::{core_err, ensure_project};
+use crate::commands::{core_err, ensure_package};
 use crate::error::CliError;
 use crate::ui;
 
@@ -254,7 +254,7 @@ pub fn satisfied(accepted: &BTreeMap<String, Acceptance>, p: &Unverified) -> boo
 }
 
 pub fn run(work_dir: &Path, target: &str, yes: bool) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
     let (name, only) = match target.split_once("::") {
         Some((name, protocol)) => (name, Some(protocol)),
         None => (target, None),

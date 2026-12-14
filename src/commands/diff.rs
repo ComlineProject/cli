@@ -9,11 +9,11 @@ use comline_core::package::build::cas::build::compare;
 use comline_core::package::build::cas::objects::{Commit, Tree};
 use miette::Result;
 
-use crate::commands::ensure_project;
+use crate::commands::ensure_package;
 use crate::{changes, history, ui};
 
 pub fn run(work_dir: &Path, old: &str, new: &str) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
 
     let chain = history::load(work_dir)?;
     let store = history::open_store(work_dir)?;

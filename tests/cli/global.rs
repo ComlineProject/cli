@@ -24,8 +24,8 @@ fn plain_output_has_no_color_or_symbols() {
             "no `{glyph}` in plain output: {stderr:?}"
         );
     }
-    assert!(stderr.contains("Building project"));
-    assert!(stderr.contains("Project built"));
+    assert!(stderr.contains("Building package"));
+    assert!(stderr.contains("Package built"));
 }
 
 /// `--version` ends with the `comline-core` commit the CLI links, as a

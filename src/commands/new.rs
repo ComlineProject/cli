@@ -1,4 +1,4 @@
-//! `comline new` — scaffold a new project directory.
+//! `comline new` — scaffold a new package directory.
 
 use std::path::Path;
 use std::process::Command;
@@ -36,7 +36,7 @@ docs/api/html/
 /// Consumer-owned code-generation config. Committed. All-commented by default —
 /// Which languages get generated always comes from `config.idp`; this file
 /// only says where each lands. Everything here is commented by default, so a
-/// new project writes to `generated/{{language}}/{{namespace}}.{{ext}}`.
+/// new package writes to `generated/{{language}}/{{namespace}}.{{ext}}`.
 const COMLINE_TOML: &str = "\
 #:schema https://comlineproject.github.io/docs/schemas/comline-toml/0.x.json
 # comline.toml — where `comline generation` writes code, and how.
@@ -72,7 +72,7 @@ pub fn run(work_dir: &Path, name: &str, git: bool) -> Result<()> {
 
     let package = package_ident(name);
 
-    ui::step(format!("Creating project {name}"));
+    ui::step(format!("Creating package {name}"));
     if package != name {
         ui::note(format!(
             "package name is `{package}` (the directory is `{name}`; \
@@ -82,7 +82,7 @@ pub fn run(work_dir: &Path, name: &str, git: bool) -> Result<()> {
 
     std::fs::create_dir_all(root.join("src"))
         .into_diagnostic()
-        .wrap_err("failed to create project directories")?;
+        .wrap_err("failed to create package directories")?;
 
     write(&root.join("config.idp"), &config_idp(&package))?;
     write(&root.join("comline.toml"), COMLINE_TOML)?;
@@ -98,7 +98,7 @@ pub fn run(work_dir: &Path, name: &str, git: bool) -> Result<()> {
     Ok(())
 }
 
-/// Turn a project name into a valid Comline identifier (`[A-Za-z_][A-Za-z0-9_]*`)
+/// Turn a package name into a valid Comline identifier (`[A-Za-z_][A-Za-z0-9_]*`)
 /// for use as the `congregation` name — the directory keeps the original name.
 fn package_ident(name: &str) -> String {
     let mut ident: String = name
@@ -117,7 +117,7 @@ fn package_ident(name: &str) -> String {
     ident
 }
 
-/// The language a new project declares: Rust at its generator's floor, the
+/// The language a new package declares: Rust at its generator's floor, the
 /// oldest toolchain it generates for. That's the widest promise, and a
 /// consumer can raise a version but never lower it, so a higher one would
 /// shut older toolchains out for good. A binary built without Rust

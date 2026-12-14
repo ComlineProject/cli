@@ -4,7 +4,7 @@
 //! supports, and from which version.
 //!
 //! Reflects how this binary was compiled (which `gen-<lang>` Cargo features
-//! were on), not any particular project — ignores `--path` entirely, same as
+//! were on), not any particular package — ignores `--path` entirely, same as
 //! `completions`.
 
 use std::collections::BTreeMap;

@@ -113,7 +113,7 @@ pub fn arrow() -> &'static str {
     }
 }
 
-/// A high-level step is starting, e.g. `• Building project`.
+/// A high-level step is starting, e.g. `• Building package`.
 pub fn step(msg: impl AsRef<str>) {
     if quiet() {
         return;
@@ -126,7 +126,7 @@ pub fn step(msg: impl AsRef<str>) {
     }
 }
 
-/// A step finished successfully, e.g. `✓ Project built`.
+/// A step finished successfully, e.g. `✓ Package built`.
 pub fn success(msg: impl AsRef<str>) {
     if quiet() {
         return;
@@ -237,7 +237,7 @@ pub fn finish_spinner(pb: ProgressBar) {
 /// A tree rather than a flat list because `lib` mode's output is a package:
 /// its shape (a manifest beside a `src/` of modules) is most of what there
 /// is to check before letting it write, often to a directory outside the
-/// project. Paths are shown relative to `base` when they live under it,
+/// Comline package. Paths are shown relative to `base` when they live under it,
 /// absolute otherwise — the same rule [`at_path`] follows.
 pub fn tree(base: &Path, paths: &[PathBuf]) {
     if quiet() || paths.is_empty() {

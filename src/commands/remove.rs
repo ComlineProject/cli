@@ -14,7 +14,7 @@ use comline_core::schema::idl::parse::parse_schema;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::add::{declared_dependencies, declared_named};
-use crate::commands::ensure_project;
+use crate::commands::ensure_package;
 use crate::ui;
 
 /// A schema's `use` of a dependency.
@@ -29,7 +29,7 @@ pub struct Use {
 }
 
 pub fn run(work_dir: &Path, name: &str, dry_run: bool) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
 
     let manifest_path = work_dir.join("config.idp");
     let manifest = std::fs::read_to_string(&manifest_path)

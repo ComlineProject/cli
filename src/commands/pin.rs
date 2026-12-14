@@ -17,7 +17,7 @@ use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::accept;
 use crate::commands::add::{declared_dependencies, declared_named};
-use crate::commands::{core_err, ensure_project};
+use crate::commands::{core_err, ensure_package};
 use crate::ui;
 
 /// Another commit of a git dependency, and the version it stands for.
@@ -27,7 +27,7 @@ pub struct Move {
 }
 
 pub fn run(work_dir: &Path, name: &str, to: Option<Move>, accept_unverified: bool) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
 
     let manifest_path = work_dir.join("config.idp");
     let manifest = std::fs::read_to_string(&manifest_path)

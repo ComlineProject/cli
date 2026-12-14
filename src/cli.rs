@@ -53,9 +53,9 @@ pub enum ReleaseLevel {
 
 #[derive(Subcommand, Debug)]
 pub enum Commands {
-    /// Compile the project and record a new build
+    /// Compile the package and record a new build
     #[command(long_about = "\
-Compile and validate every schema, then freeze the result into the project's \
+Compile and validate every schema, then freeze the result into the package's \
 content-addressable store (`.comline/`). A build is recorded under a \
 pre-release version: the release it leads to and a count (`0.3.0-dev.2`). \
 The release follows the largest change since the last release; \
@@ -77,9 +77,9 @@ Examples:
         reconcile: Option<String>,
     },
 
-    /// Validate the project without freezing a version or writing artifacts
+    /// Validate the package without freezing a version or writing artifacts
     #[command(long_about = "\
-Parse, resolve and validate every schema and the project config, reporting the \
+Parse, resolve and validate every schema and the package config, reporting the \
 first error found. Unlike `build`, this never writes to `.comline/` and never \
 bumps the version, so it is safe to run in editors and pre-commit hooks.")]
     Check,
@@ -112,7 +112,7 @@ Examples:
 
     /// Format schemas and package configs
     #[command(long_about = "\
-Format `.ids` schemas and `.idp` package configs in place: the project's \
+Format `.ids` schemas and `.idp` package configs in place: the package's \
 `config.idp` and every schema below it, or the files and directories given. \
 Hidden directories (`.comline/`, `.git/`), `target/` and `node_modules/` are \
 skipped.
@@ -132,7 +132,7 @@ Examples:
   comline fmt src/api.ids
   comline fmt --print-config")]
     Fmt {
-        /// Files or directories to format (default: the whole project)
+        /// Files or directories to format (default: the whole package)
         #[arg(value_name = "PATH")]
         paths: Vec<std::path::PathBuf>,
 
@@ -237,12 +237,12 @@ Examples:
         command: Option<DocCommand>,
     },
 
-    /// Validate the project and write generated code for each configured target
+    /// Validate the package and write generated code for each configured target
     #[command(
         visible_alias = "gen",
         args_conflicts_with_subcommands = true,
         long_about = "\
-Validate the project (no version bump, no `.comline/` write), then write \
+Validate the package (no version bump, no `.comline/` write), then write \
 generated code for each target.
 
 Every language `config.idp` declares under `code_generation.languages` is \
@@ -327,7 +327,7 @@ Examples:
 
     /// Show the schema changes between two built versions
     #[command(long_about = "\
-Compare two frozen versions from the project's `.comline/` store and print the \
+Compare two frozen versions from the package's `.comline/` store and print the \
 breaking changes, new features and modifications between them — the same \
 report `build` shows, on demand.
 
@@ -388,7 +388,7 @@ Examples:
 
     /// Discard the version history (delete `.comline/`)
     #[command(long_about = "\
-Delete the project's `.comline/` content-addressable store — every frozen \
+Delete the package's `.comline/` content-addressable store — every frozen \
 version and the commit chain. Generated code is removed too. This cannot be \
 undone and nothing else holds the history, so the next `build` starts over at \
 0.1.0-dev.1. To keep the history and start a new one, `comline store reset` \
@@ -408,7 +408,7 @@ pass `--force`.")]
 
     /// Look after the version history: its format, migrations, backups
     #[command(long_about = "\
-Look after `.comline/`, the project's version history, when the IR format it is \
+Look after `.comline/`, the package's version history, when the IR format it is \
 stored in changes. A store is migrated from the format it is stamped with to \
 the one this comline writes, in memory first and then beside the old store, \
 which is kept as `.comline.format-N.bak/` until `comline store prune`.
@@ -431,12 +431,12 @@ Examples:
         command: StoreCommand,
     },
 
-    /// Create a new Comline project in a new directory
+    /// Create a new Comline package in a new directory
     New {
-        /// Project name; also the directory that gets created
+        /// Package name; also the directory that gets created
         name: String,
 
-        /// Also run `git init` inside the new project
+        /// Also run `git init` inside the new package
         #[arg(long)]
         git: bool,
     },
@@ -524,7 +524,7 @@ its `language#version` token, the syntax `config.idp`'s \
 `code_generation.languages` expects, then in parentheses the versions it \
 handles. The version in the token is the lowest; a declared version is a \
 minimum, so any later one it handles works too. Ignores `--path`: this \
-reflects the build, not any particular project.
+reflects the build, not any particular package.
 
 With `--features`, also what each generator implements, feature by feature: \
 supported, partial, ignored (generated without it) or unsupported (refused), \

@@ -1,7 +1,7 @@
 # comline CLI guide
 
 `comline` is the command-line interface to [Comline](https://github.com/ComlineProject).
-It drives the everyday workflow around Comline schemas: scaffold a project,
+It drives the everyday workflow around Comline schemas: scaffold a package,
 validate it, freeze immutable versions, compare versions, and generate code — all
 on top of `comline-core`.
 
@@ -10,7 +10,7 @@ This is the long-form reference. For a two-minute tour see the
 
 - [Overview](#overview)
 - [Installation](#installation)
-- [Project layout](#project-layout)
+- [Package layout](#package-layout)
 - [Versioning model](#versioning-model)
 - [Commands](#commands)
   - [`new`](#comline-new)
@@ -37,7 +37,7 @@ This is the long-form reference. For a two-minute tour see the
 
 ## Overview
 
-A Comline project is a directory with a package manifest (`config.idp`) and one
+A Comline package is a directory with a manifest (`config.idp`) and one
 or more schema files (`src/**/*.ids`), optionally a `comline.toml` for
 code-generation output. Running a command takes those inputs through:
 
@@ -62,7 +62,7 @@ This installs the `comline` binary into `~/.cargo/bin`. Man pages and shell
 completions are generated during the build — see
 [Shell completions and man pages](#shell-completions-and-man-pages).
 
-## Project layout
+## Package layout
 
 `comline new my-api` creates:
 
@@ -139,11 +139,11 @@ Every command accepts the [global flags](#global-flags). Run `comline <cmd>
 comline new <name> [--git]
 ```
 
-Scaffold `<name>/` (see [Project layout](#project-layout)). Fails if the
+Scaffold `<name>/` (see [Package layout](#package-layout)). Fails if the
 directory already exists.
 
-- `--git` — also run `git init` in the new project. If `git` is missing or fails,
-  the project is still created and a warning is printed.
+- `--git` — also run `git init` in the new package. If `git` is missing or fails,
+  the package is still created and a warning is printed.
 
 ```bash
 comline new my-api
@@ -184,7 +184,7 @@ comline deps add --git https://github.com/acme/net --commit 4f2c9e1 --version 1.
 
 Exit `0` once added, `1` if the dependency doesn't resolve or can't be added
 (its name is already declared, or is already one of this package's own
-namespaces), `2` if the directory is not a Comline project.
+namespaces), `2` if the directory is not a Comline package.
 
 ### `comline deps pin`
 
@@ -226,7 +226,7 @@ Pinned shared_types in config.idp
 
 Exit `0` once pinned or already pinned, `1` if the dependency isn't declared,
 doesn't resolve or can't be written, `2` if it needs accepting and there's no
-terminal and no flag, or the directory is not a Comline project.
+terminal and no flag, or the directory is not a Comline package.
 
 ### `comline deps list`
 
@@ -257,7 +257,7 @@ unpinned), and `accept_unverified` (each accepted protocol with its guarantees,
 as `config.idp` names them). With none declared the text report is empty and
 the JSON's list is `[]`.
 
-Exit `0`, or `2` if the directory is not a Comline project.
+Exit `0`, or `2` if the directory is not a Comline package.
 
 ### `comline deps remove`
 
@@ -288,7 +288,7 @@ remove or change those first; config.idp is unchanged
 
 A name that isn't declared is an error that lists the ones that are. Exit `0`
 once removed, `1` if it's still imported, isn't declared or can't be removed,
-`2` if the directory is not a Comline project.
+`2` if the directory is not a Comline package.
 
 ### `comline check`
 
@@ -307,7 +307,7 @@ comline --path ./services/users check
 ```
 
 Exit `0` if valid, `1` if a schema or the config is invalid, `2` if the directory
-is not a Comline project.
+is not a Comline package.
 
 ### `comline fmt`
 
@@ -317,10 +317,10 @@ comline fmt [PATH...] [--check | --print-config | --explain]
 
 Format schemas (`.ids`) and package configs (`.idp`) in place with
 [comline-formatter](https://github.com/ComlineProject/formatter), the same
-formatter the language server runs. Without paths it formats the project:
+formatter the language server runs. Without paths it formats the package:
 `config.idp` and every schema below it, skipping hidden directories
 (`.comline/`, `.git/`), `target/` and `node_modules/`. With paths, those files
-and the schemas under those directories, inside a project or not.
+and the schemas under those directories, inside a package or not.
 
 Each file is formatted with the nearest `format.idf` or `comline-format.kdl`
 above it (indentation, width, presets such as `fields = aligned`, and spacing
@@ -332,7 +332,7 @@ left alone, and the rest are still formatted.
 | Flag | |
 |---|---|
 | `--check` | Write nothing; list the files that aren't formatted and exit `1` if there are any. For CI. |
-| `--print-config` | Show the configuration for the project (or the first path) and where each value comes from. |
+| `--print-config` | Show the configuration for the package (or the first path) and where each value comes from. |
 | `--explain` | Show each place a rule or option of the configuration gave way, and why. |
 
 ```bash
@@ -345,7 +345,7 @@ comline fmt --print-config
 Exit `0` once formatted (or, with `--check`, when everything is), `1` if a file
 isn't formatted (`--check`), doesn't parse, or two of the configuration's rules
 disagree about it, `2` if there are no paths and the directory is not a Comline
-project.
+package.
 
 ### `comline inspect`
 
@@ -401,7 +401,7 @@ A protocol's compatibility facts (its line, version and shape hash) aren't
 shown, because they aren't built yet (core#119).
 
 Exit `0` on success, `1` if a schema or the config is invalid, `2` if the
-directory is not a Comline project.
+directory is not a Comline package.
 
 ### `comline build`
 
@@ -425,7 +425,7 @@ conflicted, or `--reconcile`), the build reconciles them and says so: which
 head the line continued from and which one it recorded as the second parent.
 
 Every string and list needs a maximum ([bounds on types](https://comlineproject.github.io/docs/guides/idl/types/#every-string-and-list-has-a-maximum)).
-A project written before bounds fails with one `bounds::unbounded` error per
+A package written before bounds fails with one `bounds::unbounded` error per
 position; the build then says how many there are and shows the
 `settings = { bounds = { … } }` block that gives the package defaults
 (`bounds.string.max`, `bounds.array.max`) in `config.idp`. On a terminal it
@@ -446,7 +446,7 @@ comline generation clean [--dry-run] [--target <lang>]
 
 `gen` is short for `generation`.
 
-Validate the project, then write generated code for each target. Unlike `build`,
+Validate the package, then write generated code for each target. Unlike `build`,
 this **does not** freeze a version or write to `.comline/` — it stops after
 validation.
 
@@ -485,7 +485,7 @@ variables: `{{language}}`, `{{namespace}}` (`/`-joined), `{{ext}}`,
 **Editor support.** `comline.toml` has a JSON Schema, generated from the
 same types `comline generation` parses it with, at
 `https://comlineproject.github.io/docs/schemas/comline-toml/0.x.json`. A
-`comline new` project's `comline.toml` starts with a line naming it:
+`comline new` package's `comline.toml` starts with a line naming it:
 
 ```toml
 #:schema https://comlineproject.github.io/docs/schemas/comline-toml/0.x.json
@@ -550,7 +550,7 @@ goes through the same checks.
 **Which versions.** `package_versions = "latest"` (the default) generates the
 working tree — no `.comline/` read. `"all"` generates every committed version in
 the CAS chain; `["0.3.0", "0.4.0"]` (versions or commit hashes) generates just
-those. Anything but `latest` requires the project to have been built at least
+those. Anything but `latest` requires the package to have been built at least
 once, and — because more than one version would otherwise write to the same
 paths — the `layout` must contain `{{package_version}}`. For `latest`,
 `{{package_version}}` is the last committed version (empty if never built).
@@ -615,7 +615,7 @@ history is not — [`comline reset`](#comline-reset) is the command for that.
 - `--target <lang>`, `-t` — only remove that language's output; a language no
   target matches is an error, as it is for `generation --target`.
 
-Needs the project to compile to know what `generation` would have written; if it
+Needs the package to compile to know what `generation` would have written; if it
 does not, there is nothing to clean.
 
 ```bash
@@ -646,7 +646,7 @@ comline diff 0.1.0            # 0.1.0 against HEAD
 comline diff 0.1.0-dev.1 HEAD
 ```
 
-Fails with exit `2` if the project has never been built, and exit `1` if an
+Fails with exit `2` if the package has never been built, and exit `1` if an
 argument matches no stored version (the error lists the versions that exist).
 
 ### `comline doc`
@@ -694,7 +694,7 @@ version carries the changelog from the version before it, computed by core's
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--out <dir>` | `[doc] out`, else `docs/api` | where to write, relative to the project |
+| `--out <dir>` | `[doc] out`, else `docs/api` | where to write, relative to the package |
 | `--version <v>` | every version | document only this built version (a version string, a commit hash, or `HEAD`), into `<out>/<format>/<v>/` |
 | `--changelog-from <v>` | `[doc] changelog_from` | with `--version`: add what changed from built version `<v>` |
 | `--format <f>` | `[doc] formats`, else `markdown` | `markdown`, `html`, `json`, or another id the `[doc] renderer` offers; repeat it or separate with commas |
@@ -957,7 +957,7 @@ comline completions zsh  > ~/.zfunc/_comline
 
 | flag | effect |
 |---|---|
-| `-p`, `--path <DIR>` | Run against `<DIR>` instead of the current directory. Headers echo it back (`Building project (in <DIR>/)`). |
+| `-p`, `--path <DIR>` | Run against `<DIR>` instead of the current directory. Headers echo it back (`Building package (in <DIR>/)`). |
 | `-v`, `-vv`, `-vvv` | Raise log verbosity. Default shows only warnings and errors from `comline-core`; `-v` adds info, `-vv` debug, `-vvv` trace. |
 | `-q`, `--quiet` | Silence all progress output; only errors are printed. Conflicts with `-v`. |
 | `--plain` | Plain output: no color, no leading symbols (`•` / `✓`), no emoji in the changelog, no spinner. For log files and CI. |
@@ -985,7 +985,7 @@ Exit codes are stable for scripting and CI:
 |---|---|
 | `0` | success |
 | `1` | the command ran but failed — invalid schema, unresolved `diff` argument, a generator or filesystem error |
-| `2` | a precondition was not met — the directory is not a Comline project, nothing has been built yet, a destructive command (`reset`) was not confirmed, or the store in `.comline/` can't be used as it is (see [`comline store`](#comline-store)). `clap` also exits `2` for usage errors. `comline store migrate --check` uses `2` for "would migrate" and `3` for "would be refused". |
+| `2` | a precondition was not met — the directory is not a Comline package, nothing has been built yet, a destructive command (`reset`) was not confirmed, or the store in `.comline/` can't be used as it is (see [`comline store`](#comline-store)). `clap` also exits `2` for usage errors. `comline store migrate --check` uses `2` for "would migrate" and `3` for "would be refused". |
 
 ```bash
 if ! comline check --quiet; then

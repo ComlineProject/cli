@@ -14,7 +14,7 @@ fn freezes_an_initial_version() {
         .arg("build")
         .assert()
         .success()
-        .stderr(predicate::str::contains("Project built"))
+        .stderr(predicate::str::contains("Package built"))
         .stderr(predicate::str::contains("initial build 0.1.0-dev.1"))
         .stderr(predicate::str::contains(
             "next release: 0.1.0 (the first release)",

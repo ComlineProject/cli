@@ -20,7 +20,7 @@ use comline_core::package::deps;
 use comline_core::package::layout::SCHEMAS_DIR;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use crate::commands::{accept, core_err, ensure_project};
+use crate::commands::{accept, core_err, ensure_package};
 use crate::ui;
 
 /// Where the dependency comes from.
@@ -59,7 +59,7 @@ impl Source {
 }
 
 pub fn run(work_dir: &Path, source: Source, pin: bool, accept_unverified: bool) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
 
     let manifest_path = work_dir.join("config.idp");
     let manifest = std::fs::read_to_string(&manifest_path)

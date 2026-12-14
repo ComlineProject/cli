@@ -58,7 +58,7 @@ use comline_core::schema::ir::frozen::unit::FrozenUnit;
 use miette::{miette, IntoDiagnostic, Result, WrapErr};
 use serde::{Deserialize, Serialize};
 
-use crate::commands::{core_err, ensure_project};
+use crate::commands::{core_err, ensure_package};
 use crate::{external, history, ui};
 
 /// The command line's say, each overriding its `[doc]` key.
@@ -170,7 +170,7 @@ fn open_file(path: &Path, format: &str) {
 /// `comline doc open [FORMAT]`: open the generated docs, rendering the
 /// format first only when its index isn't there.
 pub fn open(work_dir: &Path, out: Option<PathBuf>, format: Option<String>) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
     let cfg = ComlineToml::load(work_dir)?.doc;
     let flags = Flags {
         out,
@@ -205,7 +205,7 @@ pub fn open(work_dir: &Path, out: Option<PathBuf>, format: Option<String>) -> Re
 }
 
 pub fn run(work_dir: &Path, flags: Flags) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
     history::ensure_readable(work_dir)?;
     let cfg = ComlineToml::load(work_dir)?.doc;
     let (out, formats) = out_and_formats(work_dir, &cfg, &flags)?;
