@@ -17,7 +17,7 @@ use miette::{IntoDiagnostic, Result, WrapErr};
 use serde_json::json;
 
 use crate::commands::add::declared_dependencies;
-use crate::commands::ensure_package;
+use crate::commands::locate;
 use crate::ui;
 
 /// Characters of a commit shown in the text report.
@@ -25,9 +25,12 @@ const SHORT_COMMIT: usize = 7;
 /// Characters of a hash shown in the text report, after `blake3:`.
 const SHORT_HASH: usize = 12;
 
-pub fn run(work_dir: &Path, json: bool) -> Result<()> {
-    ensure_package(work_dir)?;
-    let manifest = std::fs::read_to_string(work_dir.join("config.idp"))
+/// The dependencies of the package the nearest `comline.toml` generates (or
+/// `--config`'s): in a consumer's directory, the package it uses, for
+/// writing its `dependency.<name>` settings.
+pub fn run(work_dir: &Path, config: Option<&Path>, json: bool) -> Result<()> {
+    let package = locate(work_dir, config)?.package;
+    let manifest = std::fs::read_to_string(package.join("config.idp"))
         .into_diagnostic()
         .wrap_err("failed to read config.idp")?;
     let declared = declared_dependencies(&manifest)?;

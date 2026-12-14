@@ -14,7 +14,7 @@ This is the long-form reference. For a two-minute tour see the
 - [Versioning model](#versioning-model)
 - [Commands](#commands)
   - [`package`](#comline-package): [`new`](#comline-package-new), [`init`](#comline-package-init), [`check`](#comline-package-check), [`build`](#comline-package-build), [`release`](#comline-package-release)
-  - [`config init`](#comline-config-init)
+  - [`config`](#comline-config): [`init`](#comline-config-init), [`show`](#comline-config-show), [`check`](#comline-config-check)
   - [`deps add`](#comline-deps-add)
   - [`deps pin`](#comline-deps-pin)
   - [`deps list`](#comline-deps-list)
@@ -253,19 +253,90 @@ comline package release --raise minor --reason "`ping` now retries on timeout"
 comline package release 1.0
 ```
 
-### `comline config init`
+### `comline config`
+
+`comline config` (short: `cfg`) writes, shows and checks `comline.toml`, the
+file that says where and how code is generated.
+
+A package's own `comline.toml` configures the package. A **consumer's** names
+the package it generates, and lives in the consumer's own tree:
+
+```toml
+# client/comline.toml
+package = "../api"
+```
+
+`comline generation` run in `client/` then writes `api`'s code into
+`client/`: the file's paths (`out`, `generator`, `[doc] out`) are from its own
+directory, and the package's schemas, `config.idp` and history are read from
+`../api`. Nothing is written into the package.
+
+The commands that read `comline.toml` (`generation`, `generation clean`, `doc`,
+`inspect`, `deps list` and `config`) find it by walking up from the current
+directory (or `--path`) to the nearest `comline.toml`, or to a package with no
+`comline.toml` of its own (generated with the defaults). `--config <file>`
+reads a given file instead, whatever it's named, so one directory can hold
+several (`comline.client.toml`, `comline.server.toml`).
+
+The commands that change a package or its history (`package`, `deps` other
+than `list`, `store`, `fix`) run in the package's own directory. In a
+consumer's directory they say where the package is.
+
+#### `comline config init`
 
 ```
-comline config init
+comline config init [--package <dir>]
 ```
 
-Write the default `comline.toml` (the one `package new` writes, every setting
-commented out) into the package. Fails if the directory isn't a package or
-already has a `comline.toml`. `cfg` is short for `config`.
+- **In a package:** write the default `comline.toml` (the one `package new`
+  writes, every setting commented out). `--package` is refused there: a
+  package's file configures the package itself.
+- **Anywhere else:** write a consumer's `comline.toml` naming the package it
+  generates. The package is `--package`'s directory or, on a terminal, asked
+  for:
+
+  ```text
+  Where is the package?
+    1) A directory on disk
+    2) A git repository (not available yet)
+    3) A registry (not available yet)
+  >
+  ```
+
+  Without a terminal, `--package` is needed (exit `2`). The directory is
+  checked first: one with no `config.idp` is refused, and nothing is written.
+  It's given from where the command runs and written from the file's
+  directory, so `comline config init --path apps/client --package api` writes
+  `package = "../../api"`.
+
+Fails if the directory already has a `comline.toml`.
 
 ```bash
 comline config init
+comline config init --package ../api
 ```
+
+#### `comline config show`
+
+```
+comline config show
+```
+
+Which `comline.toml` a run here reads, the package it generates, each target as
+it resolves (language and version, output, mode, layout, versions, generator,
+`validate_on_decode` when it's off) and the `[doc]` output and formats. Reads
+only.
+
+#### `comline config check`
+
+```
+comline config check
+```
+
+Check the `comline.toml` a run here reads: it parses (an unknown key is an
+error), the package it names exists and compiles, every target resolves
+against the languages the package declares, and `[doc]` resolves. Writes
+nothing. `comline package check` checks the package itself.
 
 ### `comline deps add`
 
@@ -1002,6 +1073,7 @@ comline completions zsh  > ~/.zfunc/_comline
 | flag | effect |
 |---|---|
 | `-p`, `--path <DIR>` | Run against `<DIR>` instead of the current directory. Headers echo it back (`Building package (in <DIR>/)`). |
+| `--config <FILE>` | Read this `comline.toml`, whatever it's named, instead of the nearest one ([`comline config`](#comline-config)). For the commands that read one; conflicts with `--path`. |
 | `-v`, `-vv`, `-vvv` | Raise log verbosity. Default shows only warnings and errors from `comline-core`; `-v` adds info, `-vv` debug, `-vvv` trace. |
 | `-q`, `--quiet` | Silence all progress output; only errors are printed. Conflicts with `-v`. |
 | `--plain` | Plain output: no color, no leading symbols (`•` / `✓`), no emoji in the changelog, no spinner. For log files and CI. |

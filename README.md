@@ -34,7 +34,8 @@ comline generation          # write generated code for each configured target
 | `comline package check` | Parse, resolve and validate every schema. No `.comline/` writes (beyond fetching git dependencies), no version bump — safe for editors, hooks and CI. |
 | `comline package build [--watch]` | Compile, validate, and freeze a new immutable version into `.comline/`. Prints the changelog and the version bump. |
 | `comline package release [1.0] [--raise <level> --reason <text>]` | Release the builds since the last release as a version, bumped by the largest change since then. `--raise` releases a higher bump, with a reason. `1.0` makes a 0.x package stable. |
-| `comline config init` | Write the default `comline.toml` into the package. Refused if one exists. |
+| `comline config init [--package <dir>]` | Write a `comline.toml`: in a package, its default one; elsewhere, a consumer's naming the package it generates (`package = "../api"`), from `--package` or asked for on a terminal. Refused if one exists. |
+| `comline config show` / `comline config check` | Show which `comline.toml` a run here reads and what it resolves to; check that it parses and resolves against its package. |
 | `comline deps add <dir>` / `comline deps add --git <uri> --commit <sha> --version <v>` | Add a dependency to `config.idp`, named by its own `congregation`: resolved first (a git pin is fetched), then written with its content `hash` pinned. `--no-hash` skips the pin. |
 | `comline deps pin <name> [--commit <sha> --version <v>]` | Re-pin a dependency's `hash` to the content it has now (after it changed on purpose), resolving it first. With `--commit`/`--version`, moves a git dependency to another commit at the same time. |
 | `comline deps list [--json]` | List the declared dependencies: source, pin and what's accepted. Reads only `config.idp`; nothing is fetched or written. |
@@ -53,7 +54,12 @@ comline generation          # write generated code for each configured target
 
 `pkg` is short for `package`, `cfg` for `config` and `gen` for `generation`.
 
-Global flags: `--path <dir>` to run outside the current directory, `-v`/`-vv` for
+Commands that read `comline.toml` (`generation`, `doc`, `inspect`, `deps list`,
+`config`) find the nearest one walking up, and follow its `package`, so a
+consumer's directory generates the package it names into its own tree.
+
+Global flags: `--path <dir>` to run outside the current directory, `--config
+<file>` to read a given `comline.toml`, `-v`/`-vv` for
 more log detail, `-q`/`--quiet` to silence everything but errors.
 
 See [`docs/cli.md`](docs/cli.md) for the full guide — every command and flag, the

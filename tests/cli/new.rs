@@ -269,15 +269,16 @@ fn config_init_refuses_an_existing_comline_toml() {
 }
 
 #[test]
-fn config_init_needs_a_package() {
+fn config_init_outside_a_package_needs_one_named() {
     let temp = tempfile::tempdir().unwrap();
 
+    // No terminal to ask on, and no `--package`.
     comline_cmd()
         .current_dir(&temp)
         .args(["config", "init"])
         .assert()
-        .failure()
-        .stderr(predicate::str::contains("not a Comline package"));
+        .code(2)
+        .stderr(predicate::str::contains("pass `--package <dir>`"));
 
     assert!(!temp.path().join("comline.toml").exists());
 }

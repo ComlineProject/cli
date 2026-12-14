@@ -85,6 +85,16 @@ pub fn at_path(p: &Path) -> String {
     format!(" (in {shown})")
 }
 
+/// `path` from the current directory, as it would be typed there
+/// (`../api`), `/`-separated; as given when there's no current directory.
+pub fn from_here(path: &Path) -> String {
+    use comline_codegen_pipeline::linking::{absolute, plain, relative};
+    match (std::env::current_dir(), absolute(path)) {
+        (Ok(cwd), Ok(path)) => relative(&plain(&cwd), &plain(&path)),
+        _ => path.display().to_string(),
+    }
+}
+
 /// `path` as shown in output: relative to `base` when under it, with `/`
 /// between its parts on every platform (as paths are written in
 /// `comline.toml`), or as given otherwise. Without this a relative path

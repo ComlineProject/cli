@@ -5,6 +5,10 @@
 //! The model is core's (`comline_core::inspect`), shared with the language
 //! server's hover. The report goes to stdout; `--json` prints the same as
 //! JSON.
+//!
+//! It reads the package the nearest `comline.toml` generates (or
+//! `--config`'s), so a consumer sees what the package it uses speaks, and
+//! that file's `validate_on_decode`.
 
 use std::io::Write as _;
 use std::path::Path;
@@ -18,29 +22,31 @@ use comline_core::inspect::{
 use comline_core::schema::ir::unverified::chain::text::MAX_SHOWN;
 use miette::{IntoDiagnostic, Result};
 
-use crate::commands::{core_err, ensure_package};
+use crate::commands::{core_err, locate};
 use crate::history;
 use crate::ui;
+use comline_codegen_pipeline::locate::Located;
 
 const HELD: Style = Style::new().fg_color(Some(Color::Ansi(AnsiColor::Green)));
 const GIVEN_UP: Style = Style::new().fg_color(Some(Color::Ansi(AnsiColor::Yellow)));
 const DIM: Style = Style::new().dimmed();
 const BOLD: Style = Style::new().bold();
 
-pub fn run(work_dir: &Path, json: bool) -> Result<()> {
-    ensure_package(work_dir)?;
-    history::ensure_readable(work_dir)?;
+pub fn run(work_dir: &Path, config: Option<&Path>, json: bool) -> Result<()> {
+    let located = locate(work_dir, config)?;
+    let package = located.package.as_path();
+    history::ensure_readable(package)?;
 
     let spinner = ui::spinner("compiling schemas");
-    let outcome = comline_core::package::build::compile_package(work_dir);
+    let outcome = comline_core::package::build::compile_package(package);
     ui::finish_spinner(spinner);
     let context = outcome.map_err(|e| core_err("validation failed", e))?;
 
     let protocols = inspect::protocols(&context);
-    let unchecked = validators_given_up(work_dir, &context);
+    let unchecked = validators_given_up(&located, &context);
     // What the latest build records for `comline.handshake@2`: each protocol's line,
     // shape hash and functions' "since". None before the first build.
-    let facts = latest_facts(work_dir);
+    let facts = latest_facts(package);
     let mut out = anstream::stdout().lock();
     if json {
         let given_up: Vec<_> = unchecked
@@ -96,22 +102,20 @@ pub fn run(work_dir: &Path, json: bool) -> Result<()> {
 /// Empty without a comline.toml, or one that doesn't resolve: `generation`
 /// reports that.
 fn validators_given_up(
-    work_dir: &Path,
+    located: &Located,
     context: &comline_core::package::config::ir::context::ProjectContext,
 ) -> Vec<(String, String)> {
-    use comline_codegen::config::{resolve, ComlineToml, Overrides};
-    if !work_dir.join(comline_codegen::config::FILE_NAME).exists() {
+    use comline_codegen::config::{resolve, Overrides};
+    if located.file.is_none() {
         return vec![];
     }
-    let Ok(cfg) = ComlineToml::load(work_dir) else {
-        return vec![];
-    };
+    let (cfg, work_dir) = (&located.toml, located.dir.as_path());
     let declared = context
         .config_frozen
         .as_deref()
         .map(comline_codegen::targets::declared)
         .unwrap_or_default();
-    match resolve(&cfg, &declared, work_dir, &Overrides::default()) {
+    match resolve(cfg, &declared, work_dir, &Overrides::default()) {
         Ok(targets) => targets
             .into_iter()
             .filter_map(|t| t.validate_on_decode_off.map(|reason| (t.language, reason)))

@@ -21,6 +21,11 @@ pub struct Cli {
     #[arg(short, long, global = true, value_name = "DIR")]
     pub path: Option<PathBuf>,
 
+    /// Read this comline.toml instead of the nearest one, whatever it's
+    /// named (`generation`, `doc`, `inspect`, `deps list`, `config`)
+    #[arg(long, global = true, value_name = "FILE", conflicts_with = "path")]
+    pub config: Option<PathBuf>,
+
     /// Increase log verbosity (-v info, -vv debug, -vvv trace); surfaces comline-core diagnostics
     #[arg(
         short,
@@ -138,7 +143,7 @@ Examples:
         command: PackageCommand,
     },
 
-    /// Create the `comline.toml` that says where and how code is generated
+    /// Write, show and check the `comline.toml` that says where and how code is generated
     #[command(
         visible_alias = "cfg",
         long_about = "\
@@ -146,8 +151,16 @@ Examples:
 the `[doc]` defaults. `config.idp` says which languages the package can be \
 generated as; this file belongs to whoever generates it.
 
+A package's own `comline.toml` configures it. A consumer's names the package \
+it generates (`package = \"../api\"`) and lives in the consumer's own tree. \
+`generation`, `doc`, `inspect` and `deps list` read the nearest one, walking \
+up from the current directory, or the one `--config` names.
+
 Examples:
-  comline config init"
+  comline config init
+  comline config init --package ../api
+  comline config show
+  comline config check"
     )]
     Config {
         #[command(subcommand)]
@@ -314,6 +327,10 @@ Examples:
         long_about = "\
 Validate the package (no version bump, no `.comline/` write), then write \
 generated code for each target.
+
+It reads the nearest `comline.toml`, walking up from the current directory \
+(or `--config`'s). A consumer's, which names its `package`, generates that \
+package into the consumer's own tree; see `comline config`.
 
 Every language `config.idp` declares under `code_generation.languages` is \
 generated. A `[[generate.target]]` block in `comline.toml` configures one of \
@@ -502,7 +519,8 @@ Examples:
 Print one line per generator this binary of `comline` was compiled with: \
 its `language#version` token, the syntax `config.idp`'s \
 `code_generation.languages` expects, then in parentheses the versions it \
-handles. The version in the token is the lowest; a declared version is a \
+handles. A `comline.toml` target's `language` and `lang_version` take the \
+same values. The version in the token is the lowest; a declared version is a \
 minimum, so any later one it handles works too. Ignores `--path`: this \
 reflects the build, not any particular package.
 
@@ -645,15 +663,57 @@ Examples:
 /// `comline config <subcommand>`.
 #[derive(Debug, clap::Subcommand)]
 pub enum ConfigCommand {
-    /// Write the default `comline.toml` into the package
+    /// Write a `comline.toml`: a package's own, or a consumer's naming its package
     #[command(long_about = "\
-Write the `comline.toml` `comline package new` writes: every setting \
-commented out, so code lands in `generated/{{language}}/{{namespace}}.{{ext}}`. \
-Refused when the directory isn't a package, or already has a `comline.toml`.
+In a package: write the `comline.toml` `comline package new` writes, every \
+setting commented out, so code lands in \
+`generated/{{language}}/{{namespace}}.{{ext}}`.
+
+Anywhere else: write a consumer's `comline.toml`, naming the package it \
+generates (`package = \"../api\"`), so `comline generation` here writes \
+that package's code into this directory. The package is `--package`'s \
+directory, or on a terminal is asked for: a directory on disk (git \
+repositories and registries are listed, and not available yet). It is \
+checked first: nothing is written for a directory with no `config.idp`. \
+The path is given from where the command runs and written from the file's \
+directory.
+
+Refused when a `comline.toml` already exists, and for `--package` in a \
+package's own directory.
 
 Examples:
-  comline config init")]
-    Init,
+  comline config init
+  comline config init --package ../api
+  comline config init --path client --package api")]
+    Init {
+        /// The package the consumer's `comline.toml` generates: its directory
+        #[arg(long, value_name = "DIR")]
+        package: Option<PathBuf>,
+    },
+
+    /// Show which `comline.toml` a run here reads and what it resolves to
+    #[command(long_about = "\
+Show the `comline.toml` a run here reads (the nearest one from the current \
+directory up, or `--config`'s), the package it generates, each target as it \
+resolves (language, output, mode, layout, versions) and the `[doc]` output \
+and formats. Reads only.
+
+Examples:
+  comline config show
+  comline config show --config ci/comline.server.toml")]
+    Show,
+
+    /// Check that the `comline.toml` a run here reads resolves
+    #[command(long_about = "\
+Check the `comline.toml` a run here reads: it parses (unknown keys are \
+errors), the package it names exists and compiles, every target resolves \
+against the languages that package declares, and `[doc]` resolves. \
+`comline package check` checks the package itself. Writes nothing.
+
+Examples:
+  comline config check
+  comline config check --config ci/comline.server.toml")]
+    Check,
 }
 
 /// `comline doc <subcommand>`.
