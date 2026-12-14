@@ -3,7 +3,7 @@
 //! The entry is named by the dependency itself, the `congregation` in its own
 //! `config.idp`: that's the namespace its schemas are imported under.
 //!
-//! The dependency is resolved first, the way `comline check` resolves it (a
+//! The dependency is resolved first, the way `comline package check` resolves it (a
 //! git pin is fetched into `.comline/deps-cache/`, then compiled), so an entry
 //! that wouldn't resolve is never written. Its entry then goes into
 //! `config.idp` as a text edit, in the file's own indentation, leaving every
@@ -339,7 +339,7 @@ fn entry_lines(name: &str, fields: &[(&str, String)], indent: &str, step: &str) 
 }
 
 /// Whether `updated` declares exactly what was declared before plus
-/// `dependency`, as `comline check` will read it.
+/// `dependency`, as `comline package check` will read it.
 fn verify(
     updated: &str,
     before: &[DependencyConfig],

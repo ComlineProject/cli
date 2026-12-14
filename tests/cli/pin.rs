@@ -36,12 +36,12 @@ fn a_changed_dependency_is_repinned_and_the_build_passes_again() {
     let project = project_with_sibling(temp.path());
     comline(&project, &["deps", "add", "../shared"]).success();
     uses_thing_from(&project, "shared");
-    comline(&project, &["check"]).success();
+    comline(&project, &["package", "check"]).success();
     let before = config(&project);
     let old = pinned(&before);
 
     change_shared(temp.path());
-    comline(&project, &["check"])
+    comline(&project, &["package", "check"])
         .failure()
         .stderr(predicate::str::contains("hash mismatch"));
 
@@ -55,7 +55,7 @@ fn a_changed_dependency_is_repinned_and_the_build_passes_again() {
     assert!(String::from_utf8_lossy(&assert.get_output().stderr).contains(&format!("now: {new}")));
     // Only the hash changed.
     assert_eq!(after, before.replace(&old, &new));
-    comline(&project, &["check"]).success();
+    comline(&project, &["package", "check"]).success();
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn an_entry_without_a_hash_gains_one() {
     // The pin catches the next change.
     change_shared(temp.path());
     uses_thing_from(&project, "shared");
-    comline(&project, &["check"])
+    comline(&project, &["package", "check"])
         .failure()
         .stderr(predicate::str::contains("hash mismatch"));
 }
@@ -227,7 +227,7 @@ fn content_that_gives_up_more_needs_it_accepted() {
         ),
         "{after}"
     );
-    comline(&project, &["check"]).success();
+    comline(&project, &["package", "check"]).success();
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -318,5 +318,5 @@ fn a_git_dependency_moves_to_another_commit() {
     );
     assert_ne!(pinned(&after), old);
     uses_thing_from(&project, "net");
-    comline(&project, &["check"]).success();
+    comline(&project, &["package", "check"]).success();
 }

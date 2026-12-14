@@ -12,21 +12,21 @@ use crate::util::*;
 /// through `doc` and opens existing output without reading, so `doc` and
 /// `doc --version` stand for it.
 const READERS: &[&[&str]] = &[
-    &["diff", "0.1.0-dev.1", "HEAD"],
+    &["store", "diff", "0.1.0-dev.1", "HEAD"],
     &["doc"],
     &["doc", "--version", "HEAD"],
     &["generation"],
     &["generation", "--list"],
     &["inspect"],
     &["inspect", "--json"],
-    &["release", "--yes"],
+    &["package", "release", "--yes"],
 ];
 
 fn built_project(temp: &Path) -> std::path::PathBuf {
     let project = fixture_project(temp);
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
     project
@@ -117,7 +117,7 @@ fn build_refuses_a_wrong_stamp_and_changes_nothing() {
     // delete its history): it refuses, like the readers do.
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .failure()
         .code(2)
@@ -128,7 +128,7 @@ fn build_refuses_a_wrong_stamp_and_changes_nothing() {
     assert_eq!(fs::read(&main_ref).unwrap(), head);
     comline_cmd()
         .current_dir(&project)
-        .args(["diff", "0.1.0-dev.1", "HEAD"])
+        .args(["store", "diff", "0.1.0-dev.1", "HEAD"])
         .assert()
         .failure()
         .code(2);
@@ -142,7 +142,7 @@ fn no_stamp_and_no_history_is_nothing_built_not_a_format_error() {
 
     comline_cmd()
         .current_dir(&project)
-        .args(["diff", "0.1.0-dev.1", "HEAD"])
+        .args(["store", "diff", "0.1.0-dev.1", "HEAD"])
         .assert()
         .failure()
         .code(2)

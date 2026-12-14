@@ -10,7 +10,7 @@ use std::io::Error;
 use std::path::{Path, PathBuf};
 use std::process::Command as ProcessCommand;
 
-use clap::{Command, CommandFactory};
+use clap::Command;
 use clap_complete::Shell;
 
 #[path = "src/cli.rs"]
@@ -28,11 +28,11 @@ fn main() -> Result<(), Error> {
 
     let man_dir = out_dir.join("man");
     fs::create_dir_all(&man_dir)?;
-    render_man_pages(&man_dir, &cli::Cli::command())?;
+    render_man_pages(&man_dir, &cli::command())?;
 
     let completions_dir = out_dir.join("completions");
     fs::create_dir_all(&completions_dir)?;
-    let mut command = cli::Cli::command();
+    let mut command = cli::command();
     for shell in [
         Shell::Bash,
         Shell::Zsh,
@@ -148,14 +148,17 @@ fn run(args: &[&str]) -> Option<String> {
 
 fn render_man_pages(dir: &Path, command: &Command) -> Result<(), Error> {
     let name = command.get_name().to_string();
-    write_man(&dir.join(format!("{name}.1")), command.clone(), &name)?;
+    render_man_page(dir, command, &name)
+}
 
+/// `page`'s man page, then one per subcommand (`comline-package-build.1`).
+fn render_man_page(dir: &Path, command: &Command, page: &str) -> Result<(), Error> {
+    write_man(&dir.join(format!("{page}.1")), command.clone(), page)?;
     for sub in command.get_subcommands() {
         if sub.get_name() == "help" {
             continue;
         }
-        let page = format!("{name}-{}", sub.get_name());
-        write_man(&dir.join(format!("{page}.1")), sub.clone(), &page)?;
+        render_man_page(dir, sub, &format!("{page}-{}", sub.get_name()))?;
     }
     Ok(())
 }

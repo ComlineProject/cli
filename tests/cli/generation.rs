@@ -501,7 +501,7 @@ fn dylib_mode_is_rejected() {
 fn built_twice(project: &std::path::Path) {
     comline_cmd()
         .current_dir(project)
-        .arg("release")
+        .args(["package", "release"])
         .assert()
         .success();
     let schema = project.join("src/api.ids");
@@ -510,7 +510,7 @@ fn built_twice(project: &std::path::Path) {
     fs::write(&schema, text).unwrap();
     comline_cmd()
         .current_dir(project)
-        .arg("release")
+        .args(["package", "release"])
         .assert()
         .success();
 }
@@ -521,7 +521,7 @@ fn latest_stamps_the_last_committed_version() {
     let project = fixture_project(temp.path());
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
     fs::write(
@@ -678,7 +678,9 @@ fn package_versions_all_without_a_build_errors() {
         .args(["generation", "--target", "rust"])
         .assert()
         .failure()
-        .stderr(predicate::str::contains("run `comline build` first"));
+        .stderr(predicate::str::contains(
+            "run `comline package build` first",
+        ));
 }
 
 /// Declare a second language in the congregation, so a test can configure
@@ -1370,7 +1372,7 @@ fn call3_and_handshake2_take_their_facts_from_the_last_build() {
     let project = temp.path().join("chat");
     comline_cmd()
         .current_dir(temp.path())
-        .args(["new", "chat"])
+        .args(["package", "new", "chat"])
         .assert()
         .success();
     let config = fs::read_to_string(project.join("config.idp"))
@@ -1403,12 +1405,12 @@ fn call3_and_handshake2_take_their_facts_from_the_last_build() {
 
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
     comline_cmd()
         .current_dir(&project)
-        .arg("release")
+        .args(["package", "release"])
         .assert()
         .success();
     generate().success();
@@ -1440,7 +1442,7 @@ fn call3_and_handshake2_take_their_facts_from_the_last_build() {
     let unbuilt = fs::read_to_string(project.join("generated/rust/chat.rs")).unwrap();
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
     generate().success();
@@ -1464,7 +1466,7 @@ fn app_using_a_dependencys_types(root: &std::path::Path) -> std::path::PathBuf {
     let greeting = root.join("greeting");
     comline_cmd()
         .current_dir(root)
-        .args(["new", "greeting"])
+        .args(["package", "new", "greeting"])
         .assert()
         .success();
     let config = fs::read_to_string(greeting.join("config.idp"))
@@ -1530,12 +1532,12 @@ fn a_built_versions_dependency_protocol_is_left_alone_too() {
     let app = app_using_a_dependencys_types(temp.path());
     comline_cmd()
         .current_dir(&app)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
     comline_cmd()
         .current_dir(&app)
-        .arg("release")
+        .args(["package", "release"])
         .assert()
         .success();
     fs::write(
@@ -1560,7 +1562,7 @@ fn a_built_versions_dependency_protocol_is_left_alone_too() {
 fn package_with_a_nested_protocol(root: &std::path::Path) -> std::path::PathBuf {
     comline_cmd()
         .current_dir(root)
-        .args(["new", "chat"])
+        .args(["package", "new", "chat"])
         .assert()
         .success();
     let project = root.join("chat");
@@ -1595,7 +1597,7 @@ fn a_protocol_in_a_nested_schema_finds_its_facts() {
     let project = package_with_a_nested_protocol(temp.path());
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
 
@@ -1617,12 +1619,12 @@ fn a_built_versions_nested_protocol_finds_its_facts_too() {
     let project = package_with_a_nested_protocol(temp.path());
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
     comline_cmd()
         .current_dir(&project)
-        .arg("release")
+        .args(["package", "release"])
         .assert()
         .success();
     fs::write(
@@ -1657,7 +1659,7 @@ fn app_with_a_chain_of_dependencies(root: &std::path::Path) -> std::path::PathBu
     ] {
         comline_cmd()
             .current_dir(root)
-            .args(["new", name])
+            .args(["package", "new", name])
             .assert()
             .success();
         let src = root.join(name).join("src");
@@ -1944,7 +1946,7 @@ fn several_versions_link_the_dependency_they_were_built_against() {
     let release = |dir: &std::path::Path| {
         comline_cmd()
             .current_dir(dir)
-            .arg("release")
+            .args(["package", "release"])
             .assert()
             .success();
     };

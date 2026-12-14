@@ -11,7 +11,7 @@ fn removes_generated_code_but_keeps_the_store() {
 
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
     comline_cmd()
@@ -64,7 +64,7 @@ fn nothing_to_clean_when_no_generated_code() {
 
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
 

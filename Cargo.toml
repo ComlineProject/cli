@@ -46,7 +46,7 @@ eyre = "0.6.8"
 # crate's opt-in: cross-package `dependencies = {...}` resolution (core#6) —
 # needs real I/O (git fetch, filesystem), so it's off by default for
 # `comline-core`'s wasm32 consumers (the playground editor, the language
-# server); the CLI is the one consumer that actually runs `comline build`.
+# server); the CLI is the one consumer that actually runs `comline package build`.
 comline-core = { git = "https://github.com/ComlineProject/core", rev = "fc02d16353bb097ff598d39076a02acee9707741", features = ["deps"] }
 # `comline fmt`, and the same formatter the language server runs. Pinned to
 # a commit on the same `comline-core` rev as above, so there's one core and

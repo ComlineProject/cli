@@ -182,7 +182,7 @@ fn finish(failed: &[String], total: usize) -> Result<()> {
 fn failure(shown: &str, source: &str, violation: &Violation) -> String {
     match violation {
         Violation::Input(comline_formatter::Error::Syntax(_)) => {
-            format!("{shown}: doesn't parse; `comline check` shows where")
+            format!("{shown}: doesn't parse; `comline package check` shows where")
         }
         Violation::Input(comline_formatter::Error::Rules(conflict)) => {
             let (line, column) = comline_formatter::line_column(source, conflict.at);

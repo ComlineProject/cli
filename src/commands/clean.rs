@@ -1,7 +1,7 @@
 //! `comline generation clean` — remove generated code.
 //!
 //! Only the output of `comline generation`. The `.comline/` store (the version
-//! history) is left alone — [`super::reset`] is the command that discards that.
+//! history) is left alone — `comline store reset` starts a new one.
 
 use std::path::{Path, PathBuf};
 
@@ -51,12 +51,7 @@ pub fn run(work_dir: &Path, dry_run: bool, target: Option<&str>) -> Result<()> {
 /// a real sub-directory, otherwise the individual rendered files. Empty if the
 /// package does not currently compile or `comline.toml` does not parse.
 ///
-/// Shared with [`super::reset`], which removes these too.
-pub(crate) fn generated_files(work_dir: &Path) -> Vec<PathBuf> {
-    generated_files_for(work_dir, None).unwrap_or_default()
-}
-
-/// [`generated_files`] for one language (`--target`), matched the way
+/// `target` narrows it to one language (`--target`), matched the way
 /// `generation --target` matches it. A language no target matches is an error;
 /// with no `target`, nothing here fails.
 fn generated_files_for(work_dir: &Path, target: Option<&str>) -> Result<Vec<PathBuf>> {

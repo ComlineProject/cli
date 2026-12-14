@@ -1,4 +1,4 @@
-//! `comline release` — turn the builds since the last release into a
+//! `comline package release` — turn the builds since the last release into a
 //! version.
 //!
 //! Builds record history under pre-release versions (`0.3.0-dev.2`); a
@@ -53,12 +53,10 @@ pub fn run(
     let stable = match version {
         None => false,
         Some("1.0" | "1.0.0") => true,
-        Some(other) => {
-            return Err(miette::miette!(
-                "`comline release {other}`: the version comes from the changes; the only one \
+        Some(other) => return Err(miette::miette!(
+            "`comline package release {other}`: the version comes from the changes; the only one \
                  you name is `1.0`, to make the package stable"
-            ))
-        }
+        )),
     };
     if raise.is_some() && reason.as_deref().is_none_or(|r| r.trim().is_empty()) {
         return Err(miette::miette!(

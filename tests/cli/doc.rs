@@ -65,7 +65,7 @@ fn documents_a_built_version_with_its_frozen_headers_and_a_changelog() {
     package(&shop, "//! A shop.\n\n", API);
     comline_cmd()
         .current_dir(&shop)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
 
@@ -80,7 +80,7 @@ fn documents_a_built_version_with_its_frozen_headers_and_a_changelog() {
     );
     comline_cmd()
         .current_dir(&shop)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
 
@@ -120,7 +120,7 @@ fn documents_a_built_version_with_its_frozen_headers_and_a_changelog() {
     assert!(changelog.contains("```diff\n+"), "{changelog}");
 }
 
-/// A changelog applies the package's own `wire`, as `comline diff` does
+/// A changelog applies the package's own `wire`, as `comline store diff` does
 /// (core#157): under `json@1` an optional field added is a feature, where
 /// core's default format would call it breaking.
 #[test]
@@ -140,7 +140,7 @@ fn a_changelog_follows_the_package_wire_format() {
     json_package(API);
     comline_cmd()
         .current_dir(&shop)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
     json_package(&API.replace(
@@ -174,7 +174,7 @@ fn a_changelog_follows_the_package_wire_format() {
     // Two builds: each one's stored config, on both paths.
     comline_cmd()
         .current_dir(&shop)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
     comline_cmd()
@@ -257,7 +257,7 @@ fn html_writes_a_self_contained_site_per_version() {
     package(&shop, "//! A shop.\n\n", API);
     comline_cmd()
         .current_dir(&shop)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
     package(
@@ -345,21 +345,21 @@ fn three_versions(shop: &Path) {
             .assert()
             .success();
     };
-    step(&["build"]);
-    step(&["release", "--yes"]);
+    step(&["package", "build"]);
+    step(&["package", "release", "--yes"]);
     let api = API.replace(
         "    total: u64\n",
         "    total: u64\n    optional note: string\n",
     );
     package(shop, "//! A shop.\n\n", &api);
-    step(&["build"]);
-    step(&["release", "--yes"]);
+    step(&["package", "build"]);
+    step(&["package", "release", "--yes"]);
     let api = api.replace(
         "    total: u64\n",
         "    total: u64\n    optional tag: string\n",
     );
     package(shop, "//! A shop.\n\n", &api);
-    step(&["build"]);
+    step(&["package", "build"]);
     package(shop, "//! A shop, changed.\n\n", &api);
 }
 
@@ -540,7 +540,7 @@ fn dependencies_are_listed_apart_by_reach() {
     package(&shop, "//! A shop.\n\n", &api);
     comline_cmd()
         .current_dir(&shop)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
     package(&shop, "//! A shop, changed.\n\n", &api);

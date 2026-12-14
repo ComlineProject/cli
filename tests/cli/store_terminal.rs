@@ -57,7 +57,7 @@ fn project_with_a_backup(temp: &Path) -> PathBuf {
         .success();
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
     assert!(
@@ -215,7 +215,7 @@ fn build_asks_to_finish_an_interrupted_migration_and_a_yes_migrates_and_builds()
     let temp = tempfile::tempdir().unwrap();
     let project = interrupted_migration(temp.path());
 
-    let mut session = on_a_terminal(&project, &["build"]);
+    let mut session = on_a_terminal(&project, &["package", "build"]);
     let asked = question(&mut session);
     assert!(asked.contains("was interrupted"), "{asked}");
     assert!(asked.contains("`comline store migrate`"), "{asked}");
@@ -243,7 +243,7 @@ fn build_with_a_no_exits_two_and_changes_nothing() {
     let project = interrupted_migration(temp.path());
     let before = snapshot(&project);
 
-    let mut session = on_a_terminal(&project, &["build"]);
+    let mut session = on_a_terminal(&project, &["package", "build"]);
     question(&mut session);
     session.send_line("n").unwrap();
     let (output, code) = finish(session);
@@ -264,7 +264,7 @@ fn build_never_asks_to_reset() {
     fs::write(stamp(&project), "1").unwrap();
     let before = snapshot(&project);
 
-    let session = on_a_terminal(&project, &["build"]);
+    let session = on_a_terminal(&project, &["package", "build"]);
     let (output, code) = finish(session);
 
     assert_eq!(code, 2, "{output}");

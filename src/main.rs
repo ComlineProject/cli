@@ -11,11 +11,13 @@ mod watch;
 use std::env;
 use std::process::ExitCode;
 
-use clap::{CommandFactory, FromArgMatches};
+use clap::FromArgMatches;
 use miette::Result;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
-use cli::{Cli, Commands, DepsCommand, GenerationCommand, StoreCommand};
+use cli::{
+    Cli, Commands, ConfigCommand, DepsCommand, GenerationCommand, PackageCommand, StoreCommand,
+};
 
 fn main() -> ExitCode {
     reset_sigpipe();
@@ -77,7 +79,7 @@ fn parse_cli() -> Cli {
     // `Command::long_version` needs a `&'static str`, not an owned
     // `String` - leaking it is fine here, it lives for the process anyway.
     let long_version: &'static str = Box::leak(long_version.into_boxed_str());
-    let matches = Cli::command().long_version(long_version).get_matches();
+    let matches = cli::command().long_version(long_version).get_matches();
     Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit())
 }
 
@@ -130,10 +132,25 @@ fn run(cli: Cli) -> Result<()> {
     };
 
     match cli.command {
-        Commands::Build { watch, reconcile } => {
-            commands::build::run(&work_dir, watch, reconcile.as_deref())
-        }
-        Commands::Check => commands::check::run(&work_dir),
+        Commands::Package { command } => match command {
+            PackageCommand::New { name, git } => commands::new::run(&work_dir, &name, git),
+            PackageCommand::Init { name, git } => {
+                commands::new::init(&work_dir, name.as_deref(), git)
+            }
+            PackageCommand::Build { watch, reconcile } => {
+                commands::build::run(&work_dir, watch, reconcile.as_deref())
+            }
+            PackageCommand::Check => commands::check::run(&work_dir),
+            PackageCommand::Release {
+                version,
+                raise,
+                reason,
+                yes,
+            } => commands::release::run(&work_dir, version.as_deref(), raise, reason, yes),
+        },
+        Commands::Config { command } => match command {
+            ConfigCommand::Init => commands::new::config_init(&work_dir),
+        },
         Commands::Fix { edition, dry_run } => commands::fix::run(&work_dir, edition, dry_run),
         Commands::Fmt {
             paths,
@@ -199,8 +216,6 @@ fn run(cli: Cli) -> Result<()> {
             };
             commands::generation::run(&work_dir, &overrides, dry_run, list, watch)
         }
-        Commands::Diff { old, new } => commands::diff::run(&work_dir, &old, &new),
-        Commands::Reset { force, dry_run } => commands::reset::run(&work_dir, force, dry_run),
         Commands::Store { command } => match command {
             StoreCommand::Status => commands::store::status(&work_dir),
             StoreCommand::Migrate {
@@ -220,8 +235,8 @@ fn run(cli: Cli) -> Result<()> {
             StoreCommand::Verify => commands::store::verify(&work_dir),
             StoreCommand::Prune { force } => commands::store::prune(&work_dir, force),
             StoreCommand::Reset { force } => commands::store::reset(&work_dir, force),
+            StoreCommand::Diff { old, new } => commands::diff::run(&work_dir, &old, &new),
         },
-        Commands::New { name, git } => commands::new::run(&work_dir, &name, git),
         Commands::Deps { command } => match command {
             DepsCommand::Add {
                 dir,
@@ -252,12 +267,6 @@ fn run(cli: Cli) -> Result<()> {
                 commands::remove::run(&work_dir, &name, dry_run)
             }
         },
-        Commands::Release {
-            version,
-            raise,
-            reason,
-            yes,
-        } => commands::release::run(&work_dir, version.as_deref(), raise, reason, yes),
         Commands::Conformance {
             implementation,
             wire,

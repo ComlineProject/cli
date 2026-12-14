@@ -26,7 +26,7 @@ fn removes_an_unused_dependency() {
     let after = fs::read_to_string(project.join("config.idp")).unwrap();
     let (before, _) = with_it.split_once("dependencies = {").unwrap();
     assert_eq!(after, format!("{before}dependencies = {{\n}}\n"));
-    comline(&project, &["check"]).success();
+    comline(&project, &["package", "check"]).success();
 }
 
 #[test]

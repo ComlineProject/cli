@@ -26,7 +26,7 @@ fn built() -> &'static (PathBuf, PathBuf) {
         for target in [None, Some("wasm32-wasip1")] {
             let mut build = StdCommand::new(&cargo);
             build
-                .args(["build", "--release", "--manifest-path"])
+                .args(["package", "build", "--release", "--manifest-path"])
                 .arg(&manifest)
                 .arg("--target-dir")
                 .arg(&target_dir);

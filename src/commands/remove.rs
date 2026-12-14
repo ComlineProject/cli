@@ -101,7 +101,7 @@ pub fn uses_of(work_dir: &Path, name: &str) -> Result<Vec<Use>> {
         let shown = file.strip_prefix(work_dir).unwrap_or(&file).to_path_buf();
         let document = parse_schema(&source).map_err(|_| {
             miette::miette!(
-                "can't tell whether {} imports `{name}`: it doesn't parse (`comline check` shows \
+                "can't tell whether {} imports `{name}`: it doesn't parse (`comline package check` shows \
                  why); fix it first",
                 slashed(&shown)
             )

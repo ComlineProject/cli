@@ -19,7 +19,7 @@ pub(crate) fn built_project(temp: &Path) -> PathBuf {
     let project = fixture_project(temp);
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
     project
@@ -313,7 +313,7 @@ fn migrate_stamps_an_unstamped_store_keeps_the_old_one_and_maps_the_hashes() {
         )));
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
     assert!(kept.is_dir());
@@ -505,7 +505,7 @@ fn reset_force_moves_the_store_aside_deletes_nothing_and_keeps_the_cache() {
     // The next build starts a new history, and the backup is untouched by it.
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success()
         .stderr(predicate::str::contains("initial build 0.1.0-dev.1"));
@@ -586,7 +586,10 @@ fn build_and_release_stop_on_an_interrupted_migration_and_change_nothing() {
     fs::create_dir(project.join(".comline.migrating")).unwrap();
     let before = snapshot(&project);
 
-    for args in [&["build"][..], &["release", "--yes"][..]] {
+    for args in [
+        &["package", "build"][..],
+        &["package", "release", "--yes"][..],
+    ] {
         comline_cmd()
             .current_dir(&project)
             .args(args)
@@ -610,7 +613,7 @@ fn an_interrupted_reset_names_reset_and_a_build_never_resets() {
 
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .failure()
         .code(2)
@@ -630,7 +633,7 @@ fn a_store_with_no_path_names_reset_and_a_build_does_not_reset() {
 
     let output = comline_cmd()
         .current_dir(&project)
-        .args(["--plain", "build"])
+        .args(["--plain", "package", "build"])
         .assert()
         .failure()
         .code(2)

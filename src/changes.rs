@@ -74,7 +74,7 @@ fn unseen_line(config: &UnseenConfig) -> String {
         "?",
         format!(
             "{whose} isn't stored in an older build, so it counts as changed (at least a \
-             patch); `comline build` stores it from now on"
+             patch); `comline package build` stores it from now on"
         ),
     )
 }
@@ -533,10 +533,10 @@ mod tests {
         let own = unseen_line(&UnseenConfig::Own);
         assert!(own.contains("The package's config isn't stored in an older build"));
         assert!(own.contains("counts as changed (at least a patch)"));
-        assert!(own.contains("`comline build` stores it from now on"));
+        assert!(own.contains("`comline package build` stores it from now on"));
 
         let dependency = unseen_line(&UnseenConfig::Dependency("shared_types".into()));
         assert!(dependency.contains("Dependency `shared_types`'s config isn't stored"));
-        assert!(dependency.contains("`comline build` stores it from now on"));
+        assert!(dependency.contains("`comline package build` stores it from now on"));
     }
 }

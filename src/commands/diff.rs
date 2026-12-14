@@ -1,4 +1,4 @@
-//! `comline diff <old> <new>` — changelog between two frozen versions: the
+//! `comline store diff <old> <new>` — changelog between two frozen versions: the
 //! package's own schema changes, those within its reach of each dependency,
 //! its config changes, and the bump they call for (core's comparison, the
 //! same one `build` uses).

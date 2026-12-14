@@ -20,7 +20,7 @@ fn built() -> &'static PathBuf {
         let target_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("conformance");
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
         let status = StdCommand::new(&cargo)
-            .args(["build", "--release", "--manifest-path"])
+            .args(["package", "build", "--release", "--manifest-path"])
             .arg(&manifest)
             .arg("--target-dir")
             .arg(&target_dir)

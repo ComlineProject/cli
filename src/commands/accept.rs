@@ -273,7 +273,7 @@ pub fn run(work_dir: &Path, target: &str, yes: bool) -> Result<()> {
         .filter(|d| d.join("config.idp").exists())
     else {
         return Err(miette::miette!(
-            "`{name}` isn't fetched yet; run `comline check` to fetch it first"
+            "`{name}` isn't fetched yet; run `comline package check` to fetch it first"
         ));
     };
 
