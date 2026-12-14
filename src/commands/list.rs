@@ -17,7 +17,7 @@ use miette::{IntoDiagnostic, Result, WrapErr};
 use serde_json::json;
 
 use crate::commands::add::declared_dependencies;
-use crate::commands::ensure_project;
+use crate::commands::ensure_package;
 use crate::ui;
 
 /// Characters of a commit shown in the text report.
@@ -26,7 +26,7 @@ const SHORT_COMMIT: usize = 7;
 const SHORT_HASH: usize = 12;
 
 pub fn run(work_dir: &Path, json: bool) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
     let manifest = std::fs::read_to_string(work_dir.join("config.idp"))
         .into_diagnostic()
         .wrap_err("failed to read config.idp")?;

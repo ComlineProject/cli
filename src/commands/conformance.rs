@@ -37,7 +37,7 @@ use comline_runtime_conformance::{Answer, Case, Outcome, Profile};
 use miette::{miette, IntoDiagnostic, Result};
 use serde_json::{json, Value as Json};
 
-use crate::commands::{core_err, ensure_project};
+use crate::commands::{core_err, ensure_package};
 use crate::external::{native, DEFAULT_TIMEOUT};
 use crate::ui;
 
@@ -399,7 +399,7 @@ fn from_corpus(dir: &Path, names: &[String]) -> Result<Vec<Subject>> {
 /// The wire profiles the package declares (all, or those named), each with its
 /// profile and the vectors beside it.
 fn from_package(work_dir: &Path, names: &[String]) -> Result<Vec<Subject>> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
     let context = comline_core::package::build::compile_package(work_dir)
         .map_err(|e| core_err("the package doesn't compile", e))?;
     let declared: Vec<String> = context

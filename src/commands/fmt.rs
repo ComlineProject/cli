@@ -15,7 +15,7 @@ use comline_formatter::verify::{format_checked, Violation};
 use comline_formatter::Language;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use crate::commands::ensure_project;
+use crate::commands::ensure_package;
 use crate::ui;
 
 /// Directories never searched for files to format.
@@ -52,7 +52,7 @@ pub fn run(
     }
 
     let files = if paths.is_empty() {
-        ensure_project(work_dir)?;
+        ensure_package(work_dir)?;
         let mut files = vec![];
         collect(work_dir, &mut files)?;
         files

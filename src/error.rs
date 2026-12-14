@@ -7,7 +7,7 @@
 //! |------|-----------------------------------------------------|
 //! | 0    | success                                              |
 //! | 1    | the command ran but failed (build error, bad diff…) |
-//! | 2    | preconditions not met (not a Comline project, …)    |
+//! | 2    | preconditions not met (not a Comline package, …)    |
 //! |      | (clap also exits 2 for usage errors)                |
 //!
 //! `comline store migrate --check` has codes of its own, since it reports
@@ -24,7 +24,7 @@ use thiserror::Error;
 
 /// The command ran but failed (build error, unresolved diff ref, …).
 pub const EXIT_FAILURE: i32 = 1;
-/// A precondition was not met (not a Comline project, nothing built yet, …).
+/// A precondition was not met (not a Comline package, nothing built yet, …).
 pub const EXIT_PRECONDITION: i32 = 2;
 
 /// Errors the CLI raises itself (as opposed to errors bubbled up from
@@ -32,9 +32,9 @@ pub const EXIT_PRECONDITION: i32 = 2;
 /// `miette::miette!(...)`.
 #[derive(Debug, Error, Diagnostic)]
 pub enum CliError {
-    #[error("`{}` is not a Comline project (no config.idp)", .0.display())]
+    #[error("`{}` is not a Comline package (no config.idp)", .0.display())]
     #[diagnostic(help("run `comline new <name>` to scaffold one, or pass `--path <dir>`"))]
-    NotAProject(PathBuf),
+    NotAPackage(PathBuf),
 
     #[error("no builds found in `{}` — run `comline build` first", .0.display())]
     NothingBuilt(PathBuf),
@@ -134,7 +134,7 @@ pub fn from_pipeline(report: miette::Report) -> miette::Report {
 /// Map a finished-command error to its process exit code.
 pub fn exit_code_for(report: &miette::Report) -> i32 {
     match report.downcast_ref::<CliError>() {
-        Some(CliError::NotAProject(_)) => EXIT_PRECONDITION,
+        Some(CliError::NotAPackage(_)) => EXIT_PRECONDITION,
         Some(CliError::NothingBuilt(_)) => EXIT_PRECONDITION,
         Some(CliError::Store(_)) => EXIT_PRECONDITION,
         Some(CliError::StoreRefused(_)) => EXIT_PRECONDITION,

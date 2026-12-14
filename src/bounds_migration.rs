@@ -1,5 +1,5 @@
-//! Moving a project onto bounds on types (core#98): every string and dynamic
-//! array needs a maximum, so a project written before them stops building
+//! Moving a package onto bounds on types (core#98): every string and dynamic
+//! array needs a maximum, so a package written before them stops building
 //! with one `bounds::unbounded` error per position.
 //!
 //! The build already lists every position, each with its fix. On top of

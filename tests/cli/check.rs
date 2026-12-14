@@ -34,7 +34,7 @@ fn without_config_fails_with_precondition_code() {
         .assert()
         .failure()
         .code(2)
-        .stderr(predicate::str::contains("is not a Comline project"));
+        .stderr(predicate::str::contains("is not a Comline package"));
 }
 
 #[test]

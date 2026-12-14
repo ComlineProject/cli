@@ -10,13 +10,13 @@ use std::path::{Path, PathBuf};
 
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use crate::commands::{clean, ensure_project};
+use crate::commands::{clean, ensure_package};
 use crate::error::CliError;
 use crate::history;
 use crate::ui;
 
 pub fn run(work_dir: &Path, force: bool, dry_run: bool) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
 
     ui::step(format!("Resetting{}", ui::at_path(work_dir)));
 

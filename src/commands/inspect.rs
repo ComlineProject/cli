@@ -18,7 +18,7 @@ use comline_core::inspect::{
 use comline_core::schema::ir::unverified::chain::text::MAX_SHOWN;
 use miette::{IntoDiagnostic, Result};
 
-use crate::commands::{core_err, ensure_project};
+use crate::commands::{core_err, ensure_package};
 use crate::history;
 use crate::ui;
 
@@ -28,7 +28,7 @@ const DIM: Style = Style::new().dimmed();
 const BOLD: Style = Style::new().bold();
 
 pub fn run(work_dir: &Path, json: bool) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
     history::ensure_readable(work_dir)?;
 
     let spinner = ui::spinner("compiling schemas");

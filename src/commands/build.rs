@@ -22,13 +22,13 @@ use miette::Result;
 use crate::bounds_migration;
 use crate::changes;
 use crate::commands::generation::generator_registry;
-use crate::commands::{core_err, ensure_project, store};
+use crate::commands::{core_err, ensure_package, store};
 use crate::error;
 use crate::ui;
 use crate::watch;
 
 pub fn run(work_dir: &Path, watching: bool, reconcile: Option<&str>) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
 
     if let Some(other) = reconcile {
         mark_diverged(work_dir, other)?;
@@ -111,7 +111,7 @@ fn short(hash: &Hash) -> String {
 }
 
 fn build_once(work_dir: &Path, offer_migration: bool) -> Result<()> {
-    ui::step(format!("Building project{}", ui::at_path(work_dir)));
+    ui::step(format!("Building package{}", ui::at_path(work_dir)));
     // Every package has an id (its identity for `comline.handshake@2`); one without
     // gets it here, as one line in config.idp.
     match comline_core::package::id::ensure_in_config(work_dir) {
@@ -170,7 +170,7 @@ fn build_once(work_dir: &Path, offer_migration: bool) -> Result<()> {
         ui::warn(warning);
     }
 
-    ui::success("Project built");
+    ui::success("Package built");
     if let Some(heads) = diverged {
         report_reconciled(work_dir, heads);
     }

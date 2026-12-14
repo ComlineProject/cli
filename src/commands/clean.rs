@@ -9,12 +9,12 @@ use comline_core::package::build;
 use comline_core::package::config::ir::frozen::FrozenUnit as ConfigUnit;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use crate::commands::ensure_project;
+use crate::commands::ensure_package;
 use crate::ui;
 use comline_codegen::config::{self as gen_config, ComlineToml, DeclaredLang, Overrides};
 
 pub fn run(work_dir: &Path, dry_run: bool, target: Option<&str>) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
 
     ui::step(format!("Cleaning{}", ui::at_path(work_dir)));
 
@@ -49,7 +49,7 @@ pub fn run(work_dir: &Path, dry_run: bool, target: Option<&str>) -> Result<()> {
 /// it resolves it (`comline.toml` `[generate]`, else the congregation's
 /// declared languages). For each target this is the whole output root when it is
 /// a real sub-directory, otherwise the individual rendered files. Empty if the
-/// project does not currently compile or `comline.toml` does not parse.
+/// package does not currently compile or `comline.toml` does not parse.
 ///
 /// Shared with [`super::reset`], which removes these too.
 pub(crate) fn generated_files(work_dir: &Path) -> Vec<PathBuf> {
@@ -68,7 +68,7 @@ fn generated_files_for(work_dir: &Path, target: Option<&str>) -> Result<Vec<Path
         }
     };
     let Ok(context) = build::compile_package(work_dir) else {
-        ui::note("skipping generated-file cleanup: project does not compile");
+        ui::note("skipping generated-file cleanup: package does not compile");
         return Ok(Vec::new());
     };
     let Some(config_units) = &context.config_frozen else {

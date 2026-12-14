@@ -32,7 +32,7 @@ use comline_core::package::build::cas::migrate::{
 use comline_core::package::build::cas::object_store::{StoreError, StoreState};
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use crate::commands::ensure_project;
+use crate::commands::ensure_package;
 use crate::error::{self, CliError};
 use crate::ui;
 
@@ -49,7 +49,7 @@ pub struct MigrateFlags {
 
 /// `comline store status`: read-only.
 pub fn status(work_dir: &Path) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
     let status = Engine::current()
         .status(work_dir)
         .map_err(|e| error::from_core("couldn't read the store", e))?;
@@ -103,7 +103,7 @@ pub fn status(work_dir: &Path) -> Result<()> {
 
 /// `comline store migrate`.
 pub fn migrate(work_dir: &Path, flags: MigrateFlags) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
     let options = MigrateOptions {
         assume_format: flags.assume_format,
         restart: flags.restart,
@@ -192,7 +192,7 @@ fn migrate_now(
 
 /// `comline store verify`: read-only.
 pub fn verify(work_dir: &Path) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
     let report = Engine::current()
         .verify(work_dir)
         .map_err(|e| error::from_core("the store failed verification", e))?;
@@ -219,7 +219,7 @@ pub fn verify(work_dir: &Path) -> Result<()> {
 /// say it. Core removes them only if the store that replaced them passes
 /// `verify`, and says why when it won't.
 pub fn prune(work_dir: &Path, force: bool) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
     let found = backups(work_dir).map_err(|e| error::from_core("couldn't list the backups", e))?;
     if found.is_empty() {
         ui::success("No backups to remove");
@@ -268,7 +268,7 @@ pub fn prune(work_dir: &Path, force: bool) -> Result<()> {
 /// Deletes nothing. On a terminal the user is shown the exact action and
 /// asked; without one `--force` is the way to say it.
 pub fn reset(work_dir: &Path, force: bool) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
     let mut engine = Engine::current();
 
     let consent = match engine.reset_plan(work_dir) {

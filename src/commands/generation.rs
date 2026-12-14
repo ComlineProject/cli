@@ -26,7 +26,7 @@ use comline_core::schema::idl::constants::SCHEMA_EXTENSION;
 use indicatif::ProgressBar;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use crate::commands::ensure_project;
+use crate::commands::ensure_package;
 use crate::external::External;
 use crate::{error, ui, watch};
 
@@ -54,7 +54,7 @@ pub fn run(
     list: bool,
     watching: bool,
 ) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
 
     if watching {
         watch::run(work_dir, "generate", || {

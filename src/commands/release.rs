@@ -19,7 +19,7 @@ use miette::{IntoDiagnostic, Result};
 
 use crate::changes;
 use crate::cli::ReleaseLevel as Level;
-use crate::commands::{ensure_project, store};
+use crate::commands::{ensure_package, store};
 use crate::error::{self, CliError};
 use crate::history;
 use crate::ui;
@@ -39,7 +39,7 @@ pub fn run(
     reason: Option<String>,
     yes: bool,
 ) -> Result<()> {
-    ensure_project(work_dir)?;
+    ensure_package(work_dir)?;
     // A store this comline can't read is refused here, before anything is
     // built: `build` below refuses it too (core never rewrites a mismatched
     // store), but a release is made on top of the history, so say so first.
@@ -66,7 +66,7 @@ pub fn run(
         ));
     }
 
-    ui::step(format!("Building project{}", ui::at_path(work_dir)));
+    ui::step(format!("Building package{}", ui::at_path(work_dir)));
     let spinner = ui::spinner("compiling schemas");
     let built = build::build(work_dir);
     ui::finish_spinner(spinner);
