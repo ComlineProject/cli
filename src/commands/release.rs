@@ -53,10 +53,12 @@ pub fn run(
     let stable = match version {
         None => false,
         Some("1.0" | "1.0.0") => true,
-        Some(other) => return Err(miette::miette!(
+        Some(other) => {
+            return Err(miette::miette!(
             "`comline package release {other}`: the version comes from the changes; the only one \
                  you name is `1.0`, to make the package stable"
-        )),
+        ))
+        }
     };
     if raise.is_some() && reason.as_deref().is_none_or(|r| r.trim().is_empty()) {
         return Err(miette::miette!(
