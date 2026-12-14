@@ -1,10 +1,13 @@
-//! `comline new` — scaffold a new package directory.
+//! `comline package new` and `init` — scaffold a package, in a new directory
+//! or the current one — and `comline config init`, which writes the
+//! `comline.toml` they write.
 
 use std::path::Path;
 use std::process::Command;
 
 use miette::{IntoDiagnostic, Result, WrapErr};
 
+use crate::commands::ensure_package;
 use crate::commands::generation::generator_registry;
 use crate::ui;
 
@@ -94,7 +97,90 @@ pub fn run(work_dir: &Path, name: &str, git: bool) -> Result<()> {
     }
 
     ui::success(format!("Created {}", root.display()));
-    ui::detail(format!("next: cd {name} && comline build"));
+    ui::detail(format!("next: cd {name} && comline package build"));
+    Ok(())
+}
+
+/// `comline package init`: what [`run`] writes, into `work_dir`. Refuses a
+/// directory that has a `config.idp`, and writes nothing over a file or
+/// `src/` that exists.
+pub fn init(work_dir: &Path, name: Option<&str>, git: bool) -> Result<()> {
+    if !work_dir.is_dir() {
+        return Err(miette::miette!(
+            "`{}` is not a directory",
+            work_dir.display()
+        ));
+    }
+    if work_dir.join("config.idp").exists() {
+        return Err(miette::miette!(
+            "`{}` is already a Comline package (it has a config.idp)",
+            work_dir.display()
+        ));
+    }
+
+    let dir_name = work_dir
+        .canonicalize()
+        .ok()
+        .and_then(|dir| dir.file_name().map(|n| n.to_string_lossy().into_owned()));
+    let Some(name) = name.map(str::to_string).or(dir_name) else {
+        return Err(miette::miette!(
+            "`{}` has no name to give the package; pass `--name`",
+            work_dir.display()
+        ));
+    };
+    let package = package_ident(&name);
+
+    ui::step(format!(
+        "Creating package {package}{}",
+        ui::at_path(work_dir)
+    ));
+    if package != name {
+        ui::note(format!(
+            "package name is `{package}` (from `{name}`; \
+             Comline names must be letters, digits and `_`)"
+        ));
+    }
+
+    write(&work_dir.join("config.idp"), &config_idp(&package))?;
+    if work_dir.join("src").exists() {
+        ui::detail("left src/ as it is");
+    } else {
+        std::fs::create_dir_all(work_dir.join("src"))
+            .into_diagnostic()
+            .wrap_err("failed to create src/")?;
+        write(&work_dir.join("src/greeting.ids"), GREETING_IDS)?;
+    }
+    for (file, contents) in [("comline.toml", COMLINE_TOML), (".gitignore", GITIGNORE)] {
+        if work_dir.join(file).exists() {
+            ui::detail(format!("left {file} as it is"));
+        } else {
+            write(&work_dir.join(file), contents)?;
+        }
+    }
+
+    if git {
+        if inside_git_repo(work_dir) {
+            ui::detail("already inside a git repository; not running `git init`");
+        } else {
+            git_init(work_dir);
+        }
+    }
+
+    ui::success(format!("Created package {package}"));
+    ui::detail("next: comline package build");
+    Ok(())
+}
+
+/// `comline config init`: the `comline.toml` [`run`] writes, into the
+/// package at `work_dir`. Never over one that exists.
+pub fn config_init(work_dir: &Path) -> Result<()> {
+    ensure_package(work_dir)?;
+    let path = work_dir.join("comline.toml");
+    if path.exists() {
+        return Err(miette::miette!("`{}` already exists", path.display()));
+    }
+    write(&path, COMLINE_TOML)?;
+    ui::success(format!("Wrote {}", path.display()));
     Ok(())
 }
 
@@ -168,6 +254,15 @@ fn write(path: &Path, contents: &str) -> Result<()> {
     std::fs::write(path, contents)
         .into_diagnostic()
         .wrap_err_with(|| format!("failed to write `{}`", path.display()))
+}
+
+/// Whether `dir` is inside a git work tree. No `git` on `PATH` counts as no.
+fn inside_git_repo(dir: &Path) -> bool {
+    Command::new("git")
+        .args(["rev-parse", "--is-inside-work-tree"])
+        .current_dir(dir)
+        .output()
+        .is_ok_and(|out| out.status.success())
 }
 
 fn git_init(root: &Path) {

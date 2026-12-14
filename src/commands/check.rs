@@ -1,4 +1,4 @@
-//! `comline check` — validate the package without freezing a version.
+//! `comline package check` — validate the package without freezing a version.
 
 use std::path::Path;
 

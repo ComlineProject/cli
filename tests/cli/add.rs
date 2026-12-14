@@ -9,7 +9,10 @@ use predicates::prelude::*;
 use crate::util::*;
 
 fn check(project: &Path) -> assert_cmd::assert::Assert {
-    comline_cmd().current_dir(project).arg("check").assert()
+    comline_cmd()
+        .current_dir(project)
+        .args(["package", "check"])
+        .assert()
 }
 
 #[test]

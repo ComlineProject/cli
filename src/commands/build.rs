@@ -1,4 +1,4 @@
-//! `comline build` — compile, validate and freeze a new immutable version.
+//! `comline package build` — compile, validate and freeze a new immutable version.
 //!
 //! Before freezing, every target declared under `code_generation.languages`
 //! is proven against the generators this binary was built with
@@ -217,7 +217,7 @@ fn build_once(work_dir: &Path, offer_migration: bool) -> Result<()> {
     Ok(())
 }
 
-/// What `comline release` would make now: the release this build leads to.
+/// What `comline package release` would make now: the release this build leads to.
 /// Nothing when the latest commit is itself a release.
 fn next_release_line(result: &build::BuildResult) {
     // A build's version is the release it leads to plus `-dev.N`.
@@ -229,7 +229,7 @@ fn next_release_line(result: &build::BuildResult) {
         None => " (the first release)".to_string(),
     };
     ui::detail(format!(
-        "next release: {next}{since} — run `comline release`"
+        "next release: {next}{since} — run `comline package release`"
     ));
 }
 

@@ -71,7 +71,7 @@ fn add_shows_what_is_given_up_and_needs_it_accepted() {
         ),
         "{after}"
     );
-    comline(&project, &["check"]).success();
+    comline(&project, &["package", "check"]).success();
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn accept_takes_in_what_an_update_gives_up() {
 
     // The dependency now gives up more: the build stops until it's accepted.
     write_unverified_package(&billing, &["Billing", "Ledger"]);
-    comline(&project, &["check"])
+    comline(&project, &["package", "check"])
         .failure()
         .stderr(predicate::str::contains("protocol `Ledger` is unverified"));
 
@@ -123,7 +123,7 @@ fn accept_takes_in_what_an_update_gives_up() {
         ),
         "{manifest}"
     );
-    comline(&project, &["check"]).success();
+    comline(&project, &["package", "check"]).success();
 
     comline(&project, &["deps", "accept", "billing::Ledger", "--yes"])
         .success()
@@ -161,7 +161,7 @@ fn accept_rewrites_a_set_entry_as_pins_for_the_protocol_it_is_run_on() {
          accept_unverified = { Billing = [\"schema_agreement\", \"wire_agreement\"] \
          Ledger = [\"schema_agreement\", \"wire_agreement\"] }\n    }\n}",
     );
-    comline(&project, &["check"]).success();
+    comline(&project, &["package", "check"]).success();
 
     comline(&project, &["deps", "accept", "billing::Billing", "--yes"])
         .success()
@@ -184,7 +184,7 @@ fn accept_rewrites_a_set_entry_as_pins_for_the_protocol_it_is_run_on() {
         manifest.contains("Ledger = [\"schema_agreement\", \"wire_agreement\"]"),
         "{manifest}"
     );
-    comline(&project, &["check"]).success();
+    comline(&project, &["package", "check"]).success();
 
     // Run again, it has nothing to write; run on the other, it pins that too.
     comline(&project, &["deps", "accept", "billing::Billing", "--yes"])
@@ -198,7 +198,7 @@ fn accept_rewrites_a_set_entry_as_pins_for_the_protocol_it_is_run_on() {
         !manifest.contains("Ledger = [\"schema_agreement\""),
         "{manifest}"
     );
-    comline(&project, &["check"]).success();
+    comline(&project, &["package", "check"]).success();
 }
 
 /// `a` has a type without a maximum, `b` a type holding it (and, with `thumb`,
@@ -269,12 +269,12 @@ fn a_new_cause_behind_an_accepted_guarantee_is_shown_as_a_chain_before_it_is_wri
         ),
         "{manifest}"
     );
-    comline(&project, &["check"]).success();
+    comline(&project, &["package", "check"]).success();
 
     // `b` gets a second field of the same type: the same guarantee, a new
     // cause, which a set would have accepted without a word.
     write_chain_packages(temp.path(), true);
-    comline(&project, &["check"])
+    comline(&project, &["package", "check"])
         .failure()
         .stderr(predicate::str::contains(
             "protocol `Orders` of `c` now gives up bounded_size",
@@ -312,7 +312,7 @@ fn a_new_cause_behind_an_accepted_guarantee_is_shown_as_a_chain_before_it_is_wri
         ),
         "{after}"
     );
-    comline(&project, &["check"]).success();
+    comline(&project, &["package", "check"]).success();
 }
 
 #[test]
@@ -328,7 +328,7 @@ fn a_chain_that_is_no_longer_given_up_is_dropped_when_the_protocol_is_accepted_a
 
     // `thumb` goes: the entry pins a chain that is gone, which builds.
     write_chain_packages(temp.path(), false);
-    comline(&project, &["check"]).success();
+    comline(&project, &["package", "check"]).success();
     comline(&project, &["deps", "accept", "c", "--yes"])
         .success()
         .stderr(predicate::str::contains(
@@ -336,5 +336,5 @@ fn a_chain_that_is_no_longer_given_up_is_dropped_when_the_protocol_is_accepted_a
         ));
     let manifest = fs::read_to_string(project.join("config.idp")).unwrap();
     assert!(!manifest.contains("Upload.thumb"), "{manifest}");
-    comline(&project, &["check"]).success();
+    comline(&project, &["package", "check"]).success();
 }

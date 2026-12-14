@@ -1,4 +1,4 @@
-//! `comline release`
+//! `comline package release`
 
 use std::fs;
 use std::path::Path;
@@ -25,17 +25,17 @@ fn releases_what_was_built_and_then_has_nothing_to_release() {
     let temp = tempfile::tempdir().unwrap();
     let project = fixture_project(temp.path());
 
-    // It builds first: no `comline build` needed.
-    comline(&project, &["release"])
+    // It builds first: no `comline package build` needed.
+    comline(&project, &["package", "release"])
         .success()
         .stderr(predicate::str::contains("Released 0.1.0"))
         .stderr(predicate::str::contains("the first release"));
-    comline(&project, &["release"])
+    comline(&project, &["package", "release"])
         .failure()
         .stderr(predicate::str::contains("0.1.0 is already released"));
 
     add_struct(&project, "Added");
-    comline(&project, &["build"])
+    comline(&project, &["package", "build"])
         .success()
         .stderr(
             predicate::str::contains("0.1.0 → 0.1.1-dev.1")
@@ -44,7 +44,7 @@ fn releases_what_was_built_and_then_has_nothing_to_release() {
         .stderr(predicate::str::contains(
             "next release: 0.1.1 (new features since 0.1.0)",
         ));
-    comline(&project, &["release"])
+    comline(&project, &["package", "release"])
         .success()
         .stderr(predicate::str::contains("Released 0.1.1"))
         .stderr(predicate::str::contains("0.1.0 -> 0.1.1"))
@@ -56,15 +56,22 @@ fn releases_what_was_built_and_then_has_nothing_to_release() {
 fn raising_needs_a_reason_and_a_major_raise_is_confirmed() {
     let temp = tempfile::tempdir().unwrap();
     let project = fixture_project(temp.path());
-    comline(&project, &["release"]).success();
+    comline(&project, &["package", "release"]).success();
     add_struct(&project, "Added");
 
-    comline(&project, &["release", "--raise", "major"])
+    comline(&project, &["package", "release", "--raise", "major"])
         .failure()
         .stderr(predicate::str::contains("--raise needs --reason"));
     comline(
         &project,
-        &["release", "--raise", "major", "--reason", "retries changed"],
+        &[
+            "package",
+            "release",
+            "--raise",
+            "major",
+            "--reason",
+            "retries changed",
+        ],
     )
     .failure()
     .code(PRECONDITION)
@@ -72,6 +79,7 @@ fn raising_needs_a_reason_and_a_major_raise_is_confirmed() {
     comline(
         &project,
         &[
+            "package",
             "release",
             "--raise",
             "major",
@@ -90,23 +98,23 @@ fn raising_needs_a_reason_and_a_major_raise_is_confirmed() {
 fn release_1_0_says_what_it_commits_to() {
     let temp = tempfile::tempdir().unwrap();
     let project = fixture_project(temp.path());
-    comline(&project, &["release"]).success();
+    comline(&project, &["package", "release"]).success();
 
-    comline(&project, &["release", "2.0"])
+    comline(&project, &["package", "release", "2.0"])
         .failure()
         .stderr(predicate::str::contains("the only one you name is `1.0`"));
-    comline(&project, &["release", "1.0"])
+    comline(&project, &["package", "release", "1.0"])
         .failure()
         .code(PRECONDITION)
         .stderr(predicate::str::contains(
             "a breaking change is a major release",
         ))
         .stderr(predicate::str::contains("pass `--yes`"));
-    comline(&project, &["release", "1.0", "--yes"])
+    comline(&project, &["package", "release", "1.0", "--yes"])
         .success()
         .stderr(predicate::str::contains("Released 1.0.0"))
         .stderr(predicate::str::contains("stable"));
-    comline(&project, &["release", "1.0", "--yes"])
+    comline(&project, &["package", "release", "1.0", "--yes"])
         .failure()
         .stderr(predicate::str::contains("already stable"));
 }

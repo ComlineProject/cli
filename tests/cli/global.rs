@@ -12,7 +12,7 @@ fn plain_output_has_no_color_or_symbols() {
 
     let out = comline_cmd()
         .current_dir(&project)
-        .args(["build", "--plain"])
+        .args(["package", "build", "--plain"])
         .assert()
         .success();
     let stderr = String::from_utf8_lossy(&out.get_output().stderr).into_owned();
@@ -142,7 +142,7 @@ fn quiet_build_is_silent_on_success() {
 
     comline_cmd()
         .current_dir(&project)
-        .args(["--quiet", "build"])
+        .args(["--quiet", "package", "build"])
         .assert()
         .success()
         .stdout(predicate::str::is_empty())
@@ -158,7 +158,7 @@ fn path_flag_runs_outside_the_cwd() {
         .current_dir(&temp)
         .arg("--path")
         .arg(&project)
-        .arg("check")
+        .args(["package", "check"])
         .assert()
         .success()
         .stderr(predicate::str::contains("Check passed"));
@@ -177,5 +177,41 @@ fn the_old_top_level_names_are_gone() {
             .stderr(predicate::str::contains(format!(
                 "unrecognized subcommand '{old}'"
             )));
+    }
+}
+
+#[test]
+fn help_lists_the_commands_under_headings() {
+    let out = comline_cmd().arg("--help").assert().success();
+    let stdout = String::from_utf8_lossy(&out.get_output().stdout).into_owned();
+
+    let headings = [
+        "Package:",
+        "Config:",
+        "Store:",
+        "Generation:",
+        "Tooling:",
+        "Options:",
+    ];
+    let mut at = 0;
+    for heading in headings {
+        let found = stdout[at..]
+            .find(&format!("\n{heading}\n"))
+            .unwrap_or_else(|| panic!("no `{heading}` after the one before it: {stdout}"));
+        at += found + 1;
+    }
+    assert!(stdout.contains("[aliases: pkg]"), "{stdout}");
+    assert!(stdout.contains("[aliases: cfg]"), "{stdout}");
+    assert!(stdout.contains("[aliases: gen]"), "{stdout}");
+}
+
+#[test]
+fn the_old_root_commands_are_gone() {
+    for old in ["build", "check", "release", "new", "diff", "reset"] {
+        comline_cmd()
+            .arg(old)
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("unrecognized subcommand"));
     }
 }

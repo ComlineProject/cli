@@ -1,4 +1,4 @@
-//! `comline diff`
+//! `comline store diff`
 
 use std::fs;
 
@@ -13,7 +13,7 @@ fn reports_changes_between_two_versions() {
 
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
 
@@ -25,13 +25,13 @@ fn reports_changes_between_two_versions() {
 
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
 
     comline_cmd()
         .current_dir(&project)
-        .args(["diff", "0.1.0-dev.1", "HEAD"])
+        .args(["store", "diff", "0.1.0-dev.1", "HEAD"])
         .assert()
         .success()
         .stderr(predicate::str::contains("New features"))
@@ -45,7 +45,7 @@ fn without_a_build_fails_with_precondition_code() {
 
     comline_cmd()
         .current_dir(&project)
-        .args(["diff", "0.1.0-dev.1", "HEAD"])
+        .args(["store", "diff", "0.1.0-dev.1", "HEAD"])
         .assert()
         .failure()
         .code(2)
@@ -58,13 +58,13 @@ fn rejects_an_unknown_ref() {
     let project = fixture_project(temp.path());
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
 
     comline_cmd()
         .current_dir(&project)
-        .args(["diff", "9.9.9"])
+        .args(["store", "diff", "9.9.9"])
         .assert()
         .failure()
         .code(1)
@@ -78,7 +78,7 @@ fn a_new_schema_file_sorting_first_is_an_addition_not_a_break() {
 
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
 
@@ -92,13 +92,13 @@ fn a_new_schema_file_sorting_first_is_an_addition_not_a_break() {
 
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success();
 
     comline_cmd()
         .current_dir(&project)
-        .args(["diff", "0.1.0-dev.1", "HEAD"])
+        .args(["store", "diff", "0.1.0-dev.1", "HEAD"])
         .assert()
         .success()
         .stderr(predicate::str::contains("Added struct `First`"))

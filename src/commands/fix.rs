@@ -36,8 +36,9 @@ pub fn run(work_dir: &Path, to: Option<u8>, dry_run: bool) -> Result<()> {
 
     let config_path = work_dir.join(CONFIG);
     let config_source = read(&config_path)?;
-    let config = config_grammar::parse(&config_source)
-        .map_err(|_| miette::miette!("{CONFIG} doesn't parse; `comline check` shows where"))?;
+    let config = config_grammar::parse(&config_source).map_err(|_| {
+        miette::miette!("{CONFIG} doesn't parse; `comline package check` shows where")
+    })?;
 
     // The package's edition, after fixing a missing or unknown one.
     let mut config_out = config_source.clone();

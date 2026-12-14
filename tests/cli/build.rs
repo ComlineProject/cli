@@ -1,4 +1,4 @@
-//! `comline build`
+//! `comline package build`
 
 use predicates::prelude::*;
 
@@ -11,7 +11,7 @@ fn freezes_an_initial_version() {
 
     comline_cmd()
         .current_dir(&project)
-        .arg("build")
+        .args(["package", "build"])
         .assert()
         .success()
         .stderr(predicate::str::contains("Package built"))
@@ -27,7 +27,7 @@ fn freezes_an_initial_version() {
 fn adds_a_missing_id_with_a_note_and_keeps_one_there_is() {
     let temp = tempfile::tempdir().unwrap();
     let project = fixture_project(temp.path());
-    // The fixture has one, as every package `comline new` makes does.
+    // The fixture has one, as every package `comline package new` makes does.
     let before = std::fs::read_to_string(project.join("config.idp"))
         .unwrap()
         .lines()
@@ -77,7 +77,10 @@ fn declaring(temp: &std::path::Path, languages: &str, rest: &str) -> std::path::
 }
 
 fn build(project: &std::path::Path) -> assert_cmd::assert::Assert {
-    comline_cmd().current_dir(project).arg("build").assert()
+    comline_cmd()
+        .current_dir(project)
+        .args(["package", "build"])
+        .assert()
 }
 
 #[test]
@@ -321,14 +324,14 @@ fn reconcile_joins_a_dropped_head_back_and_says_so() {
 
     comline_cmd()
         .current_dir(&ours)
-        .args(["build", "--reconcile", "not-a-hash"])
+        .args(["package", "build", "--reconcile", "not-a-hash"])
         .assert()
         .failure()
         .stderr(predicate::str::contains("not a commit hash"));
 
     comline_cmd()
         .current_dir(&ours)
-        .args(["build", "--reconcile", &dropped])
+        .args(["package", "build", "--reconcile", &dropped])
         .assert()
         .success()
         .stderr(predicate::str::contains("reconciled the diverged history"))

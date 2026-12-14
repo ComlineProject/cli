@@ -43,7 +43,72 @@ pub struct Cli {
     pub command: Commands,
 }
 
-/// How far `comline release --raise` goes.
+/// The headings `comline --help` lists the commands under, in order. clap
+/// has no heading per subcommand (`help_heading` is for arguments), so
+/// [`command`] writes the commands section of the help from this.
+pub const COMMAND_GROUPS: &[(&str, &[&str])] = &[
+    ("Package", &["package", "deps", "fix", "fmt"]),
+    ("Config", &["config"]),
+    ("Store", &["store"]),
+    ("Generation", &["generation", "doc", "inspect"]),
+    (
+        "Tooling",
+        &["targets", "conformance", "completions", "help"],
+    ),
+];
+
+/// [`Cli`]'s command, its `--help` listing the commands under
+/// [`COMMAND_GROUPS`]' headings, styled the way clap styles its own.
+pub fn command() -> clap::Command {
+    let command = <Cli as clap::CommandFactory>::command();
+    // Built only to see the `help` subcommand clap adds.
+    let mut built = command.clone();
+    built.build();
+
+    let styles = built.get_styles();
+    let (header, literal) = (styles.get_header(), styles.get_literal());
+    let (context, value) = (styles.get_context(), styles.get_context_value());
+    let width = COMMAND_GROUPS
+        .iter()
+        .flat_map(|(_, names)| names.iter())
+        .map(|name| name.len())
+        .max()
+        .unwrap_or(0);
+
+    let mut groups = String::new();
+    for (heading, names) in COMMAND_GROUPS {
+        groups.push_str(&format!("{header}{heading}:{header:#}\n"));
+        for name in *names {
+            let sub = built
+                .find_subcommand(name)
+                .unwrap_or_else(|| panic!("`{name}` in COMMAND_GROUPS isn't a command"));
+            let about = sub.get_about().map(|a| a.to_string()).unwrap_or_default();
+            let aliases: Vec<String> = sub
+                .get_visible_aliases()
+                .map(|alias| format!("{value}{alias}{value:#}"))
+                .collect();
+            let aliases = if aliases.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " {context}[aliases: {context:#}{}{context}]{context:#}",
+                    aliases.join(", ")
+                )
+            };
+            groups.push_str(&format!(
+                "  {literal}{name:width$}{literal:#}  {about}{aliases}\n"
+            ));
+        }
+        groups.push('\n');
+    }
+
+    command.help_template(format!(
+        "{{before-help}}{{about-with-newline}}\n{{usage-heading}} {{usage}}\n\n{groups}\
+         {header}Options:{header:#}\n{{options}}{{after-help}}"
+    ))
+}
+
+/// How far `comline package release --raise` goes.
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 pub enum ReleaseLevel {
     Patch,
@@ -53,36 +118,41 @@ pub enum ReleaseLevel {
 
 #[derive(Subcommand, Debug)]
 pub enum Commands {
-    /// Compile the package and record a new build
-    #[command(long_about = "\
-Compile and validate every schema, then freeze the result into the package's \
-content-addressable store (`.comline/`). A build is recorded under a \
-pre-release version: the release it leads to and a count (`0.3.0-dev.2`). \
-The release follows the largest change since the last release; \
-`comline release` makes it.
+    /// Create, build, check and release the package
+    #[command(
+        visible_alias = "pkg",
+        long_about = "\
+Create a package (`new` in a new directory, `init` in this one), compile it \
+into a new build, check it without recording anything, and release its builds \
+as a version.
 
 Examples:
-  comline build
-  comline build --watch")]
-    Build {
-        /// Rebuild automatically when a schema or `config.idp` changes
-        #[arg(short, long, conflicts_with = "reconcile")]
-        watch: bool,
-
-        /// Before building, put this commit back beside the current head, so
-        /// the build reconciles the two: for a Git merge whose conflict on
-        /// `.comline/refs/heads/main` was resolved by picking one side, with
-        /// the dropped side's head (a full hash)
-        #[arg(long, value_name = "HASH")]
-        reconcile: Option<String>,
+  comline package new greeter
+  comline package init
+  comline package build
+  comline package check
+  comline package release"
+    )]
+    Package {
+        #[command(subcommand)]
+        command: PackageCommand,
     },
 
-    /// Validate the package without freezing a version or writing artifacts
-    #[command(long_about = "\
-Parse, resolve and validate every schema and the package config, reporting the \
-first error found. Unlike `build`, this never writes to `.comline/` and never \
-bumps the version, so it is safe to run in editors and pre-commit hooks.")]
-    Check,
+    /// Create the `comline.toml` that says where and how code is generated
+    #[command(
+        visible_alias = "cfg",
+        long_about = "\
+`comline.toml` says where `comline generation` writes code and how, and sets \
+the `[doc]` defaults. `config.idp` says which languages the package can be \
+generated as; this file belongs to whoever generates it.
+
+Examples:
+  comline config init"
+    )]
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
 
     /// Apply the fixes the language asks for, or move to another edition
     #[command(long_about = "\
@@ -160,7 +230,7 @@ conformance, version honesty), held or given up, with the cause, the \
 protocol is accepted by this package's `accept_unverified`; who accepts this \
 package's own protocols isn't known here.
 
-Like `check`, this never writes to `.comline/`. `--json` prints the same as \
+Like `package check`, this never writes to `.comline/`. `--json` prints the same as \
 JSON.
 
 Examples:
@@ -325,96 +395,15 @@ Examples:
         command: Option<GenerationCommand>,
     },
 
-    /// Show the schema changes between two built versions
+    /// Look after the version history: diffs, format, migrations, backups
     #[command(long_about = "\
-Compare two frozen versions from the package's `.comline/` store and print the \
-breaking changes, new features and modifications between them — the same \
-report `build` shows, on demand.
-
-Each argument is a version string (`0.2.0`), a commit hash, or `HEAD`.
-
-Examples:
-  comline diff 0.1.0 0.2.0
-  comline diff 0.1.0            # compares 0.1.0 against HEAD")]
-    Diff {
-        /// Base version: a version string, a commit hash, or `HEAD`
-        #[arg(value_name = "OLD")]
-        old: String,
-
-        /// Target version: a version string, a commit hash, or `HEAD`
-        #[arg(value_name = "NEW", default_value = "HEAD")]
-        new: String,
-    },
-
-    /// Release the builds since the last release as a version
-    #[command(long_about = "\
-Builds record history under pre-release versions (`0.3.0-dev.2`: the release \
-they lead to, and a count). A release is the version consumers see. This builds \
-first, so what's released is what's in `src/` now, then creates the version from \
-the highest bump the changes since the last release call for: a breaking change \
-is a major (before 1.0, the minor), a new feature a minor, anything else a patch. \
-The first release is 0.1.0.
-
-`--raise` releases a higher bump than the changes show (a behaviour change the \
-schema can't express), with a `--reason` recorded with the release. It never \
-lowers the bump.
-
-`comline release 1.0` makes a 0.x package stable: it says what 1.0 commits to \
-and what the package exposes, then releases 1.0.0.
-
-Raising to major and releasing 1.0 ask for confirmation on a terminal; \
-otherwise pass `--yes`.
-
-Examples:
-  comline release
-  comline release --raise minor --reason \"`ping` now retries on timeout\"
-  comline release 1.0")]
-    Release {
-        /// `1.0`, to make a 0.x package stable; otherwise omitted
-        version: Option<String>,
-
-        /// Release a higher bump than the changes call for
-        #[arg(long, value_enum, value_name = "LEVEL")]
-        raise: Option<ReleaseLevel>,
-
-        /// Why: required with `--raise`, recorded with the release
-        #[arg(long, value_name = "TEXT")]
-        reason: Option<String>,
-
-        /// Don't ask for confirmation
-        #[arg(long, short)]
-        yes: bool,
-    },
-
-    /// Discard the version history (delete `.comline/`)
-    #[command(long_about = "\
-Delete the package's `.comline/` content-addressable store — every frozen \
-version and the commit chain. Generated code is removed too. This cannot be \
-undone and nothing else holds the history, so the next `build` starts over at \
-0.1.0-dev.1. To keep the history and start a new one, `comline store reset` \
-moves `.comline/` aside instead of deleting it.
-
-Requires confirmation: on a terminal you are asked to type `reset`; otherwise \
-pass `--force`.")]
-    Reset {
-        /// Skip the confirmation prompt
-        #[arg(long)]
-        force: bool,
-
-        /// List what would be removed without deleting anything
-        #[arg(long)]
-        dry_run: bool,
-    },
-
-    /// Look after the version history: its format, migrations, backups
-    #[command(long_about = "\
-Look after `.comline/`, the package's version history, when the IR format it is \
-stored in changes. A store is migrated from the format it is stamped with to \
+Look after `.comline/`, the package's version history: compare its versions, \
+and keep it usable when the IR format it is stored in changes. A store is migrated from the format it is stamped with to \
 the one this comline writes, in memory first and then beside the old store, \
 which is kept as `.comline.format-N.bak/` until `comline store prune`.
 
-Nothing is deleted or changed unless you run the command that does it: `build` \
-and `release` stop on a store they can't use as it is and name the command \
+Nothing is deleted or changed unless you run the command that does it: \
+`package build` and `package release` stop on a store they can't use as it is and name the command \
 that fixes it. On a terminal they ask whether to run `comline store migrate`, \
 and do nothing without a yes. There is no flag or variable that makes any \
 command migrate or reset by itself.
@@ -425,20 +414,11 @@ Examples:
   comline store migrate
   comline store verify
   comline store prune
-  comline store reset")]
+  comline store reset
+  comline store diff 0.1.0 0.2.0")]
     Store {
         #[command(subcommand)]
         command: StoreCommand,
-    },
-
-    /// Create a new Comline package in a new directory
-    New {
-        /// Package name; also the directory that gets created
-        name: String,
-
-        /// Also run `git init` inside the new package
-        #[arg(long)]
-        git: bool,
     },
 
     /// Manage the package's dependencies
@@ -547,6 +527,135 @@ Examples:
     },
 }
 
+/// `comline package <subcommand>`.
+#[derive(Debug, clap::Subcommand)]
+pub enum PackageCommand {
+    /// Create a new Comline package in a new directory
+    #[command(long_about = "\
+Create NAME/ with a `config.idp`, a schema to start from in `src/`, a \
+`comline.toml` and a `.gitignore`. The package is named after the directory, \
+with each character a Comline name can't hold replaced by `_`.
+
+Examples:
+  comline package new greeter
+  comline package new greeter --git")]
+    New {
+        /// Package name; also the directory that gets created
+        name: String,
+
+        /// Also run `git init` inside the new package
+        #[arg(long)]
+        git: bool,
+    },
+
+    /// Make the current directory a Comline package
+    #[command(long_about = "\
+Write what `comline package new` creates into this directory: a \
+`config.idp`, a schema to start from in `src/`, a `comline.toml` and a \
+`.gitignore`. The package is named after the directory unless `--name` says \
+otherwise. A directory that already has a `config.idp` is refused, and \
+nothing that exists is overwritten: an existing `src/`, `comline.toml` or \
+`.gitignore` is left as it is, and the output says so.
+
+Examples:
+  comline package init
+  comline package init --name greeter --git")]
+    Init {
+        /// Package name; default: the directory's name
+        #[arg(long)]
+        name: Option<String>,
+
+        /// Also run `git init`, unless the directory is already inside a repository
+        #[arg(long)]
+        git: bool,
+    },
+
+    /// Compile the package and record a new build
+    #[command(long_about = "\
+Compile and validate every schema, then freeze the result into the package's \
+content-addressable store (`.comline/`). A build is recorded under a \
+pre-release version: the release it leads to and a count (`0.3.0-dev.2`). \
+The release follows the largest change since the last release; \
+`comline package release` makes it.
+
+Examples:
+  comline package build
+  comline package build --watch")]
+    Build {
+        /// Rebuild automatically when a schema or `config.idp` changes
+        #[arg(short, long, conflicts_with = "reconcile")]
+        watch: bool,
+
+        /// Before building, put this commit back beside the current head, so
+        /// the build reconciles the two: for a Git merge whose conflict on
+        /// `.comline/refs/heads/main` was resolved by picking one side, with
+        /// the dropped side's head (a full hash)
+        #[arg(long, value_name = "HASH")]
+        reconcile: Option<String>,
+    },
+
+    /// Validate the package without freezing a version or writing artifacts
+    #[command(long_about = "\
+Parse, resolve and validate every schema and the package config, reporting the \
+first error found. Unlike `build`, this never writes to `.comline/` and never \
+bumps the version, so it is safe to run in editors and pre-commit hooks.")]
+    Check,
+
+    /// Release the builds since the last release as a version
+    #[command(long_about = "\
+Builds record history under pre-release versions (`0.3.0-dev.2`: the release \
+they lead to, and a count). A release is the version consumers see. This builds \
+first, so what's released is what's in `src/` now, then creates the version from \
+the highest bump the changes since the last release call for: a breaking change \
+is a major (before 1.0, the minor), a new feature a minor, anything else a patch. \
+The first release is 0.1.0.
+
+`--raise` releases a higher bump than the changes show (a behaviour change the \
+schema can't express), with a `--reason` recorded with the release. It never \
+lowers the bump.
+
+`comline package release 1.0` makes a 0.x package stable: it says what 1.0 commits to \
+and what the package exposes, then releases 1.0.0.
+
+Raising to major and releasing 1.0 ask for confirmation on a terminal; \
+otherwise pass `--yes`.
+
+Examples:
+  comline package release
+  comline package release --raise minor --reason \"`ping` now retries on timeout\"
+  comline package release 1.0")]
+    Release {
+        /// `1.0`, to make a 0.x package stable; otherwise omitted
+        version: Option<String>,
+
+        /// Release a higher bump than the changes call for
+        #[arg(long, value_enum, value_name = "LEVEL")]
+        raise: Option<ReleaseLevel>,
+
+        /// Why: required with `--raise`, recorded with the release
+        #[arg(long, value_name = "TEXT")]
+        reason: Option<String>,
+
+        /// Don't ask for confirmation
+        #[arg(long, short)]
+        yes: bool,
+    },
+}
+
+/// `comline config <subcommand>`.
+#[derive(Debug, clap::Subcommand)]
+pub enum ConfigCommand {
+    /// Write the default `comline.toml` into the package
+    #[command(long_about = "\
+Write the `comline.toml` `comline package new` writes: every setting \
+commented out, so code lands in `generated/{{language}}/{{namespace}}.{{ext}}`. \
+Refused when the directory isn't a package, or already has a `comline.toml`.
+
+Examples:
+  comline config init")]
+    Init,
+}
+
 /// `comline doc <subcommand>`.
 #[derive(Debug, clap::Subcommand)]
 pub enum DocCommand {
@@ -583,7 +692,7 @@ pub enum DepsCommand {
     /// Add a dependency to `config.idp`, resolved and pinned
     #[command(long_about = "\
 Declare another Comline package as a dependency. It is resolved first, the way \
-`check` resolves it (a git pin is fetched into `.comline/deps-cache/`, then \
+`package check` resolves it (a git pin is fetched into `.comline/deps-cache/`, then \
 compiled), so an entry that wouldn't resolve is never written. Its entry then \
 goes into `config.idp`'s `dependencies` block, with `hash` pinned to the content \
 just compiled: if the dependency changes later, the build fails until the pin is \
@@ -816,12 +925,36 @@ older one nothing migrates, one with no stamp). Nothing is deleted: the backup \
 keeps every version until `comline store prune`, and `deps-cache/` stays. A \
 store written by a newer comline is never reset.
 
+To delete the history for good, run `comline store prune` after this. \
+Generated code is left alone; `comline generation clean` removes it.
+
 On a terminal you are shown exactly what it will do and asked to confirm it; \
 without one, pass `--force`. No other command resets a store or offers to.")]
     Reset {
         /// Don't ask: the command is the confirmation (needed without a terminal)
         #[arg(long)]
         force: bool,
+    },
+
+    /// Show the schema changes between two built versions
+    #[command(long_about = "\
+Compare two frozen versions from the package's `.comline/` store and print the \
+breaking changes, new features and modifications between them — the same \
+report `comline package build` shows, on demand.
+
+Each argument is a version string (`0.2.0`), a commit hash, or `HEAD`.
+
+Examples:
+  comline store diff 0.1.0 0.2.0
+  comline store diff 0.1.0      # compares 0.1.0 against HEAD")]
+    Diff {
+        /// Base version: a version string, a commit hash, or `HEAD`
+        #[arg(value_name = "OLD")]
+        old: String,
+
+        /// Target version: a version string, a commit hash, or `HEAD`
+        #[arg(value_name = "NEW", default_value = "HEAD")]
+        new: String,
     },
 }
 
@@ -833,7 +966,7 @@ pub enum GenerationCommand {
 Remove the files `comline generation` writes — the whole output root when it is a \
 dedicated directory (e.g. `generated/`), otherwise the individual generated \
 files. `--target` limits it to one language's output. Does not touch \
-`.comline/`; use `comline reset` to discard the version history.
+`.comline/`; `comline store reset` starts a new version history.
 
 Examples:
   comline generation clean
@@ -848,4 +981,24 @@ Examples:
         #[arg(short, long, value_name = "LANG")]
         target: Option<String>,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A command missing from [`COMMAND_GROUPS`] would be left out of
+    /// `comline --help`.
+    #[test]
+    fn every_command_is_in_one_group() {
+        let mut built = command();
+        built.build();
+        for sub in built.get_subcommands() {
+            let groups = COMMAND_GROUPS
+                .iter()
+                .filter(|(_, names)| names.contains(&sub.get_name()))
+                .count();
+            assert_eq!(groups, 1, "`{}` is in {groups} groups", sub.get_name());
+        }
+    }
 }

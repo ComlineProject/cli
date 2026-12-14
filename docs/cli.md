@@ -13,21 +13,20 @@ This is the long-form reference. For a two-minute tour see the
 - [Package layout](#package-layout)
 - [Versioning model](#versioning-model)
 - [Commands](#commands)
-  - [`new`](#comline-new)
+  - [`package`](#comline-package): [`new`](#comline-package-new), [`init`](#comline-package-init), [`check`](#comline-package-check), [`build`](#comline-package-build), [`release`](#comline-package-release)
+  - [`config init`](#comline-config-init)
   - [`deps add`](#comline-deps-add)
   - [`deps pin`](#comline-deps-pin)
   - [`deps list`](#comline-deps-list)
   - [`deps remove`](#comline-deps-remove)
-  - [`check`](#comline-check)
-  - [`inspect`](#comline-inspect)
-  - [`build`](#comline-build)
+  - [`fmt`](#comline-fmt)
+  - [`store`](#comline-store)
+    - [`store diff`](#comline-store-diff)
   - [`generation`](#comline-generation)
     - [`generation clean`](#comline-generation-clean)
-  - [`diff`](#comline-diff)
   - [`doc`](#comline-doc)
+  - [`inspect`](#comline-inspect)
   - [`conformance`](#comline-conformance)
-  - [`reset`](#comline-reset)
-  - [`store`](#comline-store)
   - [`completions`](#comline-completions)
 - [Global flags](#global-flags)
 - [Output and exit codes](#output-and-exit-codes)
@@ -64,7 +63,7 @@ completions are generated during the build — see
 
 ## Package layout
 
-`comline new my-api` creates:
+`comline package new my-api` creates:
 
 ```
 my-api/
@@ -94,9 +93,9 @@ versions is set in `comline.toml` (below).
 
 The directory keeps the name you gave; the `congregation` name is that name
 reduced to a valid Comline identifier (letters, digits and `_`), so
-`comline new my-api` produces the directory `my-api/` with `congregation my_api`.
+`comline package new my-api` produces the directory `my-api/` with `congregation my_api`.
 
-After the first `comline build`, a `.comline/` directory appears next to
+After the first `comline package build`, a `.comline/` directory appears next to
 `config.idp`. It holds the content-addressable store (`objects/`) and the version
 ref (`refs/heads/main`). It is the package's version history, so commit it.
 Only `.comline/deps-cache/`, where git dependencies are fetched, is a local cache;
@@ -118,25 +117,30 @@ package version automatically, by the largest change it finds:
 | **patch** | a modification | field made optional, docstring-only change |
 
 The first build is version `0.1.0-dev.1`. A build with no schema changes keeps the
-current version and does not add a commit. `comline diff` runs this same
+current version and does not add a commit. `comline store diff` runs this same
 comparison between any two stored versions on demand.
 
 The chain in `.comline/` is the only copy of this history — there is no publish
-step yet. [`comline generation clean`](#comline-generation-clean) does **not** touch it; only
-[`comline reset`](#comline-reset) discards it, after which the next build starts
-over at `0.1.0-dev.1`. When the format it is stored in changes,
-[`comline store migrate`](#comline-store) migrates it, and
-`comline store reset` moves it aside; neither deletes anything.
+step yet. [`comline generation clean`](#comline-generation-clean) does **not** touch it.
+[`comline store reset`](#comline-store) moves it aside, after which the next build
+starts over at `0.1.0-dev.1`, and `comline store prune` then deletes what was
+moved aside. When the format it is stored in changes,
+[`comline store migrate`](#comline-store) migrates it.
 
 ## Commands
 
 Every command accepts the [global flags](#global-flags). Run `comline <cmd>
 --help` for the authoritative synopsis.
 
-### `comline new`
+### `comline package`
+
+`comline package` (short: `pkg`) creates a package, builds it, checks it and
+releases it.
+
+#### `comline package new`
 
 ```
-comline new <name> [--git]
+comline package new <name> [--git]
 ```
 
 Scaffold `<name>/` (see [Package layout](#package-layout)). Fails if the
@@ -146,8 +150,121 @@ directory already exists.
   the package is still created and a warning is printed.
 
 ```bash
-comline new my-api
-comline new my-api --git
+comline package new my-api
+comline package new my-api --git
+```
+
+#### `comline package init`
+
+```
+comline package init [--name <name>] [--git]
+```
+
+Make the current directory a package: write what `package new` writes (see
+[Package layout](#package-layout)) into it. Fails if there is a `config.idp`
+already. Nothing that exists is overwritten: an existing `src/`, `comline.toml`
+or `.gitignore` is left as it is, and the output says so.
+
+- `--name <name>` — the package's name; by default, the directory's, reduced to
+  a valid identifier as `new` does.
+- `--git` — also run `git init`, unless the directory is already inside a git
+  repository.
+
+```bash
+comline package init
+comline package init --name my_api --git
+```
+
+#### `comline package check`
+
+```
+comline package check
+```
+
+Parse, resolve and validate every schema and the package config, reporting the
+first error found. It writes **nothing** to `.comline/` (beyond fetching git
+dependencies into `.comline/deps-cache/`) and does **not** bump the version —
+safe to run from editors, pre-commit hooks and CI lint steps.
+
+```bash
+comline package check
+comline --path ./services/users check
+```
+
+Exit `0` if valid, `1` if a schema or the config is invalid, `2` if the directory
+is not a Comline package.
+
+#### `comline package build`
+
+```
+comline package build [--watch] [--reconcile <hash>]
+```
+
+Compile and validate every schema, then freeze the result into `.comline/`,
+bumping the version per the [versioning model](#versioning-model). Prints the
+version change, a grouped changelog, and the bump that was applied.
+
+- `--watch` — rebuild on change; see [Watch mode](#watch-mode).
+- `--reconcile <hash>` — for a Git merge whose conflict on
+  `.comline/refs/heads/main` was resolved by picking one side: puts the
+  dropped side's head (a full commit hash) back beside the current one, then
+  builds, so the build joins the two lines. Refused for a hash that isn't a
+  commit in `.comline/objects`.
+
+When `.comline/refs/heads/main` holds two heads (a Git merge left it
+conflicted, or `--reconcile`), the build reconciles them and says so: which
+head the line continued from and which one it recorded as the second parent.
+
+Every string and list needs a maximum ([bounds on types](https://comlineproject.github.io/docs/guides/idl/types/#every-string-and-list-has-a-maximum)).
+A package written before bounds fails with one `bounds::unbounded` error per
+position; the build then says how many there are and shows the
+`settings = { bounds = { … } }` block that gives the package defaults
+(`bounds.string.max`, `bounds.array.max`) in `config.idp`. On a terminal it
+offers to add that block, with maxima you type in; it never picks them.
+
+```bash
+comline package build
+comline package build --watch
+comline package build --reconcile 3f9a…  # the full 64-character hash
+```
+
+#### `comline package release`
+
+```
+comline package release [1.0] [--raise <patch|minor|major> --reason <text>] [--yes]
+```
+
+Builds record history under pre-release versions (`0.3.0-dev.2`: the release
+they lead to, and a count). A release is the version consumers see. This builds
+first, then creates the version from the highest bump the changes since the
+last release call for. The first release is `0.1.0`.
+
+- `--raise <level> --reason <text>` — release a higher bump than the changes
+  show (a behaviour change the schema can't express); the reason is recorded
+  with the release. It never lowers the bump.
+- `1.0` — make a 0.x package stable: it says what 1.0 commits to and what the
+  package exposes, then releases `1.0.0`.
+- `--yes`, `-y` — raising to major and releasing 1.0 ask on a terminal; without
+  one they refuse with exit `2` unless this is given.
+
+```bash
+comline package release
+comline package release --raise minor --reason "`ping` now retries on timeout"
+comline package release 1.0
+```
+
+### `comline config init`
+
+```
+comline config init
+```
+
+Write the default `comline.toml` (the one `package new` writes, every setting
+commented out) into the package. Fails if the directory isn't a package or
+already has a `comline.toml`. `cfg` is short for `config`.
+
+```bash
+comline config init
 ```
 
 ### `comline deps add`
@@ -290,25 +407,6 @@ A name that isn't declared is an error that lists the ones that are. Exit `0`
 once removed, `1` if it's still imported, isn't declared or can't be removed,
 `2` if the directory is not a Comline package.
 
-### `comline check`
-
-```
-comline check
-```
-
-Parse, resolve and validate every schema and the package config, reporting the
-first error found. It writes **nothing** to `.comline/` (beyond fetching git
-dependencies into `.comline/deps-cache/`) and does **not** bump the version —
-safe to run from editors, pre-commit hooks and CI lint steps.
-
-```bash
-comline check
-comline --path ./services/users check
-```
-
-Exit `0` if valid, `1` if a schema or the config is invalid, `2` if the directory
-is not a Comline package.
-
 ### `comline fmt`
 
 ```
@@ -347,95 +445,95 @@ isn't formatted (`--check`), doesn't parse, or two of the configuration's rules
 disagree about it, `2` if there are no paths and the directory is not a Comline
 package.
 
-### `comline inspect`
+### `comline store`
 
 ```
-comline inspect [--json]
+comline store status
+comline store migrate [--check] [--assume-format <N>] [--map <FILE>] [--restart]
+comline store verify
+comline store prune [--force]
+comline store reset [--force]
+comline store diff <old> [<new>]
 ```
 
-What each protocol speaks on the wire, and which guarantees it keeps. Like
-`check`, it compiles the package and writes nothing to `.comline/`.
+Look after `.comline/`, the package's version history: compare its versions
+([`store diff`](#comline-store-diff)), and keep it usable when the IR format it
+is stored in changes. **Nothing is
+deleted or changed unless you run the command that does it.** `package build` and
+`package release` stop on a store they can't use as it is, say so, and name the command
+that fixes it (exit `2`). On a terminal they ask whether to run
+`comline store migrate` and go on if you say yes; without a terminal (CI) they
+fail with that message. They never reset, and never offer to. No flag or
+environment variable makes a command migrate or reset by itself.
 
-For each protocol, a short header names the format, envelope and handshake it
-resolves to, with their parameters and where each came from:
+- `status` shows the format the store is stamped with and the one this comline
+  writes, whether it can be used as it is, each version with the unknowns it
+  records, and the backups there are. Reads only.
+- `migrate` migrates the store a step at a time. The new store is written beside
+  the old one (`.comline.migrating/`), verified, and swapped in; the old one is
+  kept as `.comline.format-N.bak/`, and `deps-cache/` moves with the new store.
+  An interrupted migration is finished by running it again; on a migrated store
+  it does nothing.
+  - `--check` plans the migration and stops. It writes nothing, and prints what
+    would happen. Exit `0`: nothing to do. `2`: it would migrate. `3`: it would
+    be refused (the reason is printed). It runs in CI as a guard ("the
+    checked-in store is current") and by hand before an upgrade.
+  - `--assume-format <N>` names the format of a store that has lost its
+    `FORMAT_VERSION` stamp. Every object must decode under it.
+  - `--map <FILE>` writes the old and new hash of every commit, one
+    `<old> <new>` line each, oldest first, for anything outside the store that
+    recorded a hash.
+  - `--restart` removes a partial `.comline.migrating/` (one that failed
+    verification, or that the store has moved on from) and migrates again.
+- `verify` checks that every object matches its hash, every reference resolves
+  and every version decodes. A damaged store names the file (exit `1`). Reads
+  only.
+- `prune` removes the `.comline.format-N.bak/` backups, only if the store that
+  replaced them passes `verify`. Nothing else removes one, however old. On a
+  terminal it lists exactly the backups it would remove and asks; without one it
+  refuses with exit `2` unless `--force` is given. With no backups it says so,
+  asks nothing and exits `0`.
+- `reset` moves `.comline/` to `.comline.format-N.bak/` and starts a new store
+  at the next build. It is for a store with no path to the current format. It
+  deletes nothing, `deps-cache/` stays, and a store written by a newer comline
+  is never reset. On a terminal it shows what it will do and asks; without one
+  it refuses with exit `2` unless `--force` is given. To delete the history for
+  good, run `prune` after it. Generated code is left alone; `generation clean`
+  removes it.
 
-| Source | Meaning |
-|---|---|
-| `from @envelope` / `from @handshake` | the protocol's own annotation |
-| `from config.idp ...` | the package's `wire.format`, `wire.envelope` or `wire.handshake` |
-| `core's default` | nothing named one: `comline.packed@1`, `comline.call@3`, `comline.handshake@2` (`comline.handshake@1` on any envelope but `comline.call@3`) |
-| `JSON-RPC's format` | the envelope implies a format (JSON-RPC's is JSON, and the line names the envelope by its title) and the package names no format |
-
-Then one row per guarantee (schema agreement, wire agreement, wire
-conformance, version honesty), held or given up. A given-up row says why, and
-whether it has been accepted. A dependency's protocol is accepted by this
-package's `accept_unverified`. Who accepts this package's own protocols isn't
-known here: each consumer does that in its own `config.idp`. A protocol's
-`@unverified` reason is in its header.
-
-```
-$ comline --plain inspect
-protocol api::Legacy (shop)
-  format     json@1                   JSON-RPC's format
-  envelope   jsonrpc@1 (method_names = qualified) from @envelope
-  handshake  none                     from @handshake
-  unverified "the 2009 gateway can't run a handshake"
-
-  schema agreement       given up
-      because handshake `none`
-      acceptance: up to each consumer's config.idp
-  wire agreement         given up
-      because handshake `none`
-      acceptance: up to each consumer's config.idp
-  wire conformance       held
-  version honesty        held
-```
-
-The report goes to stdout. `--json` prints the same as JSON, as
-`{ "protocols": [...] }`, with each choice's `source` given as `annotation`,
-`package_default`, `core_default` or `envelope`. Each guarantee's `acceptance`
-is `{ "state": "not_needed" | "unknown" | "not_accepted" }`, or
-`{ "state": "accepted", "by": "<package>" }`.
-
-A protocol's compatibility facts (its line, version and shape hash) aren't
-shown, because they aren't built yet (core#119).
-
-Exit `0` on success, `1` if a schema or the config is invalid, `2` if the
-directory is not a Comline package.
-
-### `comline build`
-
-```
-comline build [--watch] [--reconcile <hash>]
-```
-
-Compile and validate every schema, then freeze the result into `.comline/`,
-bumping the version per the [versioning model](#versioning-model). Prints the
-version change, a grouped changelog, and the bump that was applied.
-
-- `--watch` — rebuild on change; see [Watch mode](#watch-mode).
-- `--reconcile <hash>` — for a Git merge whose conflict on
-  `.comline/refs/heads/main` was resolved by picking one side: puts the
-  dropped side's head (a full commit hash) back beside the current one, then
-  builds, so the build joins the two lines. Refused for a hash that isn't a
-  commit in `.comline/objects`.
-
-When `.comline/refs/heads/main` holds two heads (a Git merge left it
-conflicted, or `--reconcile`), the build reconciles them and says so: which
-head the line continued from and which one it recorded as the second parent.
-
-Every string and list needs a maximum ([bounds on types](https://comlineproject.github.io/docs/guides/idl/types/#every-string-and-list-has-a-maximum)).
-A package written before bounds fails with one `bounds::unbounded` error per
-position; the build then says how many there are and shows the
-`settings = { bounds = { … } }` block that gives the package defaults
-(`bounds.string.max`, `bounds.array.max`) in `config.idp`. On a terminal it
-offers to add that block, with maxima you type in; it never picks them.
+`comline package new` adds `.comline.*.bak/` to the `.gitignore` it writes, so a backup
+shows up as ignored, not as something to commit.
 
 ```bash
-comline build
-comline build --watch
-comline build --reconcile 3f9a…  # the full 64-character hash
+comline store migrate --check   # exit 0, 2 or 3
+comline store migrate
+comline store prune
 ```
+
+#### `comline store diff`
+
+```
+comline store diff <old> [<new>]
+```
+
+Compare two frozen versions from `.comline/` and print the breaking changes, new
+features and modifications between them — the same report `package build` shows, on
+demand. `<new>` defaults to `HEAD`.
+
+Each argument is one of:
+
+- a **version string**, e.g. `0.2.0`
+- a **commit hash** (full, or a prefix of 4+ characters)
+- **`HEAD`** — the latest build
+
+```bash
+comline store diff 0.1.0 0.2.0
+comline store diff 0.1.0            # 0.1.0 against HEAD
+comline store diff 0.1.0-dev.1 HEAD
+```
+
+Fails with exit `2` if the package has never been built, and exit `1` if an
+argument matches no stored version (the error lists the versions that exist).
 
 ### `comline generation`
 
@@ -454,9 +552,9 @@ validation.
 the package's facts: each protocol's and function's wire number, its line and
 its "since" versions. When the working tree is what the last build froze,
 `generation` uses that build's facts. Otherwise it works them out as the next
-`comline build` would, against the last release and every retired number,
+`comline package build` would, against the last release and every retired number,
 without writing anything. A package that was never built generates too. The
-numbers stay provisional until `comline release`, as a build's are.
+numbers stay provisional until `comline package release`, as a build's are.
 
 **Targets** come from `[[generate.target]]` in `comline.toml`; if that file lists
 none, from `code_generation.languages` in `config.idp`.
@@ -485,7 +583,7 @@ variables: `{{language}}`, `{{namespace}}` (`/`-joined), `{{ext}}`,
 **Editor support.** `comline.toml` has a JSON Schema, generated from the
 same types `comline generation` parses it with, at
 `https://comlineproject.github.io/docs/schemas/comline-toml/0.x.json`. A
-`comline new` package's `comline.toml` starts with a line naming it:
+`comline package new` package's `comline.toml` starts with a line naming it:
 
 ```toml
 #:schema https://comlineproject.github.io/docs/schemas/comline-toml/0.x.json
@@ -609,7 +707,7 @@ Resolved the same way `generation` resolves output (`comline.toml` `[generate]`,
 else `config.idp`'s declared languages).
 
 Does **not** touch `.comline/`. Generated code is regenerable; the version
-history is not — [`comline reset`](#comline-reset) is the command for that.
+history is not — [`comline store reset`](#comline-store) starts a new one.
 
 - `--dry-run` — list what would be removed without deleting anything.
 - `--target <lang>`, `-t` — only remove that language's output; a language no
@@ -623,31 +721,6 @@ comline generation clean --dry-run
 comline generation clean
 comline generation clean --target rust
 ```
-
-### `comline diff`
-
-```
-comline diff <old> [<new>]
-```
-
-Compare two frozen versions from `.comline/` and print the breaking changes, new
-features and modifications between them — the same report `build` shows, on
-demand. `<new>` defaults to `HEAD`.
-
-Each argument is one of:
-
-- a **version string**, e.g. `0.2.0`
-- a **commit hash** (full, or a prefix of 4+ characters)
-- **`HEAD`** — the latest build
-
-```bash
-comline diff 0.1.0 0.2.0
-comline diff 0.1.0            # 0.1.0 against HEAD
-comline diff 0.1.0-dev.1 HEAD
-```
-
-Fails with exit `2` if the package has never been built, and exit `1` if an
-argument matches no stored version (the error lists the versions that exist).
 
 ### `comline doc`
 
@@ -663,7 +736,7 @@ Nothing is written to `.comline/`.
 Each format lands in `<out>/<format>/`, with one folder per version:
 `0.2.0/`, `0.3.0-dev.2/`, and `unreleased/` for the working tree. Each
 version carries the changelog from the version before it, computed by core's
-`comline diff` rules.
+`comline store diff` rules.
 
 - **Pages** (`markdown`, the default, rendered by the official renderer linked
   into `comline`): per version, `index.md` (the package, its `//!` header, its
@@ -766,7 +839,7 @@ changelog_from = "0.1.0"                 # with --version only
   type from it links to `<base>/<module>/#<anchor>`; a dependency not listed is
   plain text.
 
-`comline new` adds `docs/api/html/` to `.gitignore`.
+`comline package new` adds `docs/api/html/` to `.gitignore`.
 
 ```bash
 comline doc
@@ -778,6 +851,62 @@ comline doc --open
 comline doc open
 comline doc open markdown
 ```
+
+### `comline inspect`
+
+```
+comline inspect [--json]
+```
+
+What each protocol speaks on the wire, and which guarantees it keeps. Like
+`check`, it compiles the package and writes nothing to `.comline/`.
+
+For each protocol, a short header names the format, envelope and handshake it
+resolves to, with their parameters and where each came from:
+
+| Source | Meaning |
+|---|---|
+| `from @envelope` / `from @handshake` | the protocol's own annotation |
+| `from config.idp ...` | the package's `wire.format`, `wire.envelope` or `wire.handshake` |
+| `core's default` | nothing named one: `comline.packed@1`, `comline.call@3`, `comline.handshake@2` (`comline.handshake@1` on any envelope but `comline.call@3`) |
+| `JSON-RPC's format` | the envelope implies a format (JSON-RPC's is JSON, and the line names the envelope by its title) and the package names no format |
+
+Then one row per guarantee (schema agreement, wire agreement, wire
+conformance, version honesty), held or given up. A given-up row says why, and
+whether it has been accepted. A dependency's protocol is accepted by this
+package's `accept_unverified`. Who accepts this package's own protocols isn't
+known here: each consumer does that in its own `config.idp`. A protocol's
+`@unverified` reason is in its header.
+
+```
+$ comline --plain inspect
+protocol api::Legacy (shop)
+  format     json@1                   JSON-RPC's format
+  envelope   jsonrpc@1 (method_names = qualified) from @envelope
+  handshake  none                     from @handshake
+  unverified "the 2009 gateway can't run a handshake"
+
+  schema agreement       given up
+      because handshake `none`
+      acceptance: up to each consumer's config.idp
+  wire agreement         given up
+      because handshake `none`
+      acceptance: up to each consumer's config.idp
+  wire conformance       held
+  version honesty        held
+```
+
+The report goes to stdout. `--json` prints the same as JSON, as
+`{ "protocols": [...] }`, with each choice's `source` given as `annotation`,
+`package_default`, `core_default` or `envelope`. Each guarantee's `acceptance`
+is `{ "state": "not_needed" | "unknown" | "not_accepted" }`, or
+`{ "state": "accepted", "by": "<package>" }`.
+
+A protocol's compatibility facts (its line, version and shape hash) aren't
+shown, because they aren't built yet (core#119).
+
+Exit `0` on success, `1` if a schema or the config is invalid, `2` if the
+directory is not a Comline package.
 
 ### `comline conformance`
 
@@ -853,91 +982,6 @@ comline conformance --impl ./target/release/acme-lines-conformance
 comline conformance --impl comline-reference --corpus ../specification --wire comline.packed@1
 ```
 
-### `comline reset`
-
-```
-comline reset [--force] [--dry-run]
-```
-
-Delete `.comline/` — every frozen version and the commit chain — **and**
-generated code. This cannot be undone, and since nothing else holds the history,
-the next `build` starts over at `0.1.0-dev.1`.
-
-Guarded:
-
-- on a terminal, you are shown how many versions will be lost and must type
-  `reset` to proceed;
-- without a terminal (CI, scripts) it refuses with exit `2` unless `--force` is
-  given.
-- `--dry-run` — list what would be removed, and the history that would be lost,
-  without deleting anything. No confirmation needed.
-
-```bash
-comline reset --dry-run
-comline reset            # asks for confirmation
-comline reset --force    # scripted
-```
-
-### `comline store`
-
-```
-comline store status
-comline store migrate [--check] [--assume-format <N>] [--map <FILE>] [--restart]
-comline store verify
-comline store prune [--force]
-comline store reset [--force]
-```
-
-Look after `.comline/` when the IR format it is stored in changes. **Nothing is
-deleted or changed unless you run the command that does it.** `build` and
-`release` stop on a store they can't use as it is, say so, and name the command
-that fixes it (exit `2`). On a terminal they ask whether to run
-`comline store migrate` and go on if you say yes; without a terminal (CI) they
-fail with that message. They never reset, and never offer to. No flag or
-environment variable makes a command migrate or reset by itself.
-
-- `status` shows the format the store is stamped with and the one this comline
-  writes, whether it can be used as it is, each version with the unknowns it
-  records, and the backups there are. Reads only.
-- `migrate` migrates the store a step at a time. The new store is written beside
-  the old one (`.comline.migrating/`), verified, and swapped in; the old one is
-  kept as `.comline.format-N.bak/`, and `deps-cache/` moves with the new store.
-  An interrupted migration is finished by running it again; on a migrated store
-  it does nothing.
-  - `--check` plans the migration and stops. It writes nothing, and prints what
-    would happen. Exit `0`: nothing to do. `2`: it would migrate. `3`: it would
-    be refused (the reason is printed). It runs in CI as a guard ("the
-    checked-in store is current") and by hand before an upgrade.
-  - `--assume-format <N>` names the format of a store that has lost its
-    `FORMAT_VERSION` stamp. Every object must decode under it.
-  - `--map <FILE>` writes the old and new hash of every commit, one
-    `<old> <new>` line each, oldest first, for anything outside the store that
-    recorded a hash.
-  - `--restart` removes a partial `.comline.migrating/` (one that failed
-    verification, or that the store has moved on from) and migrates again.
-- `verify` checks that every object matches its hash, every reference resolves
-  and every version decodes. A damaged store names the file (exit `1`). Reads
-  only.
-- `prune` removes the `.comline.format-N.bak/` backups, only if the store that
-  replaced them passes `verify`. Nothing else removes one, however old. On a
-  terminal it lists exactly the backups it would remove and asks; without one it
-  refuses with exit `2` unless `--force` is given. With no backups it says so,
-  asks nothing and exits `0`.
-- `reset` moves `.comline/` to `.comline.format-N.bak/` and starts a new store
-  at the next build. It is for a store with no path to the current format. It
-  deletes nothing, `deps-cache/` stays, and a store written by a newer comline
-  is never reset. On a terminal it shows what it will do and asks; without one
-  it refuses with exit `2` unless `--force` is given.
-
-`comline new` adds `.comline.*.bak/` to the `.gitignore` it writes, so a backup
-shows up as ignored, not as something to commit.
-
-```bash
-comline store migrate --check   # exit 0, 2 or 3
-comline store migrate
-comline store prune
-```
-
 ### `comline completions`
 
 ```
@@ -985,10 +1029,10 @@ Exit codes are stable for scripting and CI:
 |---|---|
 | `0` | success |
 | `1` | the command ran but failed — invalid schema, unresolved `diff` argument, a generator or filesystem error |
-| `2` | a precondition was not met — the directory is not a Comline package, nothing has been built yet, a destructive command (`reset`) was not confirmed, or the store in `.comline/` can't be used as it is (see [`comline store`](#comline-store)). `clap` also exits `2` for usage errors. `comline store migrate --check` uses `2` for "would migrate" and `3` for "would be refused". |
+| `2` | a precondition was not met — the directory is not a Comline package, nothing has been built yet, `store reset` or `store prune` was not confirmed, or the store in `.comline/` can't be used as it is (see [`comline store`](#comline-store)). `clap` also exits `2` for usage errors. `comline store migrate --check` uses `2` for "would migrate" and `3` for "would be refused". |
 
 ```bash
-if ! comline check --quiet; then
+if ! comline package check --quiet; then
   echo "schemas are invalid" >&2
   exit 1
 fi
@@ -996,7 +1040,7 @@ fi
 
 ## Watch mode
 
-`comline build --watch` and `comline generation --watch` run the action once, then
+`comline package build --watch` and `comline generation --watch` run the action once, then
 re-run it whenever a file under `src/` changes or `config.idp` / `comline.toml`
 is modified
 (300 ms debounce). A failing run is reported but does **not** stop the loop —
@@ -1012,7 +1056,8 @@ Two paths, for two audiences:
 
 - **Users**: `comline completions <shell>` (above) prints a script on demand.
 - **Packagers**: every build also writes, into the crate's `OUT_DIR`:
-  - `man/comline.1` and `man/comline-<subcommand>.1`
+  - `man/comline.1`, and one page per command and subcommand
+    (`man/comline-package-build.1`)
   - `completions/comline.{bash,zsh,fish,elv}` and `_comline` for PowerShell
 
   After `cargo build`, find them under
@@ -1020,13 +1065,13 @@ Two paths, for two audiences:
 
 ## Editor and pre-commit integration
 
-Use `comline check` — it validates without writing to `.comline/` or bumping the
-version, so it is safe to run on every save or in a hook.
+Use `comline package check` — it validates without writing to `.comline/` or
+bumping the version, so it is safe to run on every save or in a hook.
 
 ```sh
 # .git/hooks/pre-commit
 #!/bin/sh
-comline fmt --check --quiet && exec comline check --quiet
+comline fmt --check --quiet && exec comline package check --quiet
 ```
 
 `comline fmt --check` writes nothing either; the language server formats with

@@ -33,10 +33,12 @@ pub const EXIT_PRECONDITION: i32 = 2;
 #[derive(Debug, Error, Diagnostic)]
 pub enum CliError {
     #[error("`{}` is not a Comline package (no config.idp)", .0.display())]
-    #[diagnostic(help("run `comline new <name>` to scaffold one, or pass `--path <dir>`"))]
+    #[diagnostic(help(
+        "run `comline package new <name>` to scaffold one, or pass `--path <dir>`"
+    ))]
     NotAPackage(PathBuf),
 
-    #[error("no builds found in `{}` — run `comline build` first", .0.display())]
+    #[error("no builds found in `{}` — run `comline package build` first", .0.display())]
     NothingBuilt(PathBuf),
 
     /// The store in `.comline/` can't be used by this comline: another IR
@@ -79,10 +81,6 @@ pub enum CliError {
          the store is moved aside until `comline store prune`"
     ))]
     ResetConfirmationRequired,
-
-    #[error("refusing to delete the version history without confirmation")]
-    #[diagnostic(help("re-run in a terminal to confirm, or pass `--force`"))]
-    ConfirmationRequired,
 
     #[error(
         "refusing to accept unverified protocols without confirmation: re-run in a terminal \
@@ -141,7 +139,6 @@ pub fn exit_code_for(report: &miette::Report) -> i32 {
         Some(CliError::Exit(code)) => *code,
         Some(CliError::ResetConfirmationRequired) => EXIT_PRECONDITION,
         Some(CliError::PruneConfirmationRequired) => EXIT_PRECONDITION,
-        Some(CliError::ConfirmationRequired) => EXIT_PRECONDITION,
         Some(CliError::AcceptanceRequired { .. }) => EXIT_PRECONDITION,
         Some(CliError::ReleaseConfirmationRequired { .. }) => EXIT_PRECONDITION,
         None => EXIT_FAILURE,

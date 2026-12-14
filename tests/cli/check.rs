@@ -1,4 +1,4 @@
-//! `comline check`
+//! `comline package check`
 
 use std::fs;
 
@@ -13,7 +13,7 @@ fn passes_on_a_valid_project_without_writing_cas() {
 
     comline_cmd()
         .current_dir(&project)
-        .arg("check")
+        .args(["package", "check"])
         .assert()
         .success()
         .stderr(predicate::str::contains("Check passed"));
@@ -30,7 +30,7 @@ fn without_config_fails_with_precondition_code() {
 
     comline_cmd()
         .current_dir(&temp)
-        .arg("check")
+        .args(["package", "check"])
         .assert()
         .failure()
         .code(2)
@@ -45,7 +45,7 @@ fn reports_a_broken_schema() {
 
     comline_cmd()
         .current_dir(&project)
-        .arg("check")
+        .args(["package", "check"])
         .assert()
         .failure()
         .code(1)
@@ -64,7 +64,7 @@ fn a_broken_schema_reports_a_source_snippet_not_a_debug_dump() {
 
     comline_cmd()
         .current_dir(&project)
-        .arg("check")
+        .args(["package", "check"])
         .assert()
         .failure()
         .code(1)
@@ -87,7 +87,7 @@ fn a_broken_config_idp_reports_a_source_snippet_not_a_debug_dump() {
 
     comline_cmd()
         .current_dir(&project)
-        .arg("check")
+        .args(["package", "check"])
         .assert()
         .failure()
         .code(1)
@@ -108,7 +108,7 @@ fn std_is_usable_and_checked() {
 
     comline_cmd()
         .current_dir(&project)
-        .arg("check")
+        .args(["package", "check"])
         .assert()
         .success()
         .stderr(predicate::str::contains("Check passed"))
@@ -121,7 +121,7 @@ fn std_is_usable_and_checked() {
     .unwrap();
     comline_cmd()
         .current_dir(&project)
-        .arg("check")
+        .args(["package", "check"])
         .assert()
         .failure()
         .stderr(predicate::str::contains(
