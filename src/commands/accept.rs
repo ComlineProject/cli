@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 
-use comline_core::package::config::dependency::{DependencyConfig, DEPS_CACHE_DIR};
+use comline_core::package::config::dependency::DependencyConfig;
 use comline_core::package::config::edit::{self, with_acceptance};
 use comline_core::package::deps;
 use comline_core::schema::ir::frozen::unit::Guarantee;
@@ -320,8 +320,7 @@ pub fn run(work_dir: &Path, target: &str, yes: bool) -> Result<()> {
     // The edit reads back; check it now resolves as the build will.
     let mut check = dependency.clone();
     check.accept_unverified = accepted.clone();
-    let cache_dir = work_dir.join(DEPS_CACHE_DIR);
-    quietly(|| deps::resolve(&check, work_dir, &cache_dir))
+    quietly(|| deps::resolve(&check, work_dir))
         .map_err(|e| core_err("the dependency still doesn't resolve", e))?;
 
     std::fs::write(&manifest_path, updated)

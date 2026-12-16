@@ -227,6 +227,77 @@ fn config_init_refuses_what_isnt_a_package_or_isnt_a_consumer() {
 }
 
 #[test]
+fn config_init_names_a_package_in_a_git_repository() {
+    let temp = tempfile::tempdir().unwrap();
+    let package = fixture_project(temp.path());
+    let (uri, commit) = commit_repository(&package);
+    let client = temp.path().join("client");
+    fs::create_dir_all(&client).unwrap();
+
+    comline_cmd()
+        .current_dir(&client)
+        .args(["config", "init", "--git", &uri, "--commit", &commit])
+        .assert()
+        .success();
+    let written = fs::read_to_string(client.join("comline.toml")).unwrap();
+    assert!(
+        written.contains(&format!(
+            "\npackage = {{ git = \"{uri}\", commit = \"{commit}\" }}\n"
+        )),
+        "{written}"
+    );
+
+    comline_cmd()
+        .current_dir(&client)
+        .args(["config", "show"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(format!(
+            "package: {uri} at {commit}"
+        )));
+    // Generating reads the checkout and writes only here: run twice, the
+    // checkout is reused as it is.
+    for _ in 0..2 {
+        comline_cmd()
+            .current_dir(&client)
+            .args(["-v", "generation"])
+            .assert()
+            .success()
+            .stderr(predicate::str::contains("restoring").not());
+    }
+    assert!(client.join("generated/rust").is_dir());
+}
+
+#[test]
+fn config_init_asks_for_a_git_commit_by_its_sha() {
+    let temp = tempfile::tempdir().unwrap();
+    let client = temp.path().join("client");
+    fs::create_dir_all(&client).unwrap();
+
+    // Without a terminal, a missing answer names its flag.
+    comline_cmd()
+        .current_dir(&client)
+        .args(["config", "init", "--git", "https://example.test/api"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--commit"));
+    comline_cmd()
+        .current_dir(&client)
+        .args([
+            "config",
+            "init",
+            "--git",
+            "https://example.test/api",
+            "--commit",
+            "main",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("`main` isn't a commit's SHA"));
+    assert!(!client.join("comline.toml").exists());
+}
+
+#[test]
 fn config_show_says_what_a_run_reads() {
     let temp = tempfile::tempdir().unwrap();
     let (_, client) = consumer(temp.path());

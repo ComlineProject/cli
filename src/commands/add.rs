@@ -4,16 +4,14 @@
 //! `config.idp`: that's the namespace its schemas are imported under.
 //!
 //! The dependency is resolved first, the way `comline package check` resolves it (a
-//! git pin is fetched into `.comline/deps-cache/`, then compiled), so an entry
+//! git pin is fetched into the shared cache, then compiled), so an entry
 //! that wouldn't resolve is never written. Its entry then goes into
 //! `config.idp` as a text edit, in the file's own indentation, leaving every
 //! other line as written, and with `hash` pinned to the content just compiled.
 
 use std::path::{Path, PathBuf};
 
-use comline_core::package::config::dependency::{
-    DependencyConfig, DependencySource, DEPS_CACHE_DIR,
-};
+use comline_core::package::config::dependency::{DependencyConfig, DependencySource};
 use comline_core::package::config::edit::{self, ACCEPT_UNVERIFIED};
 use comline_core::package::config::idl::grammar as config_grammar;
 use comline_core::package::deps;
@@ -117,12 +115,10 @@ pub fn run(work_dir: &Path, source: Source, pin: bool, accept_unverified: bool) 
         Source::Path(_) => "compiling",
         Source::Git { .. } => "fetching and compiling",
     });
-    let cache_dir = work_dir.join(DEPS_CACHE_DIR);
     // `resolve` warns that an entry without a hash is trusted and suggests
     // the very pin this command writes next: keep that out of a normal run.
-    let resolve = |dependency: &DependencyConfig| {
-        accept::quietly(|| deps::resolve(dependency, work_dir, &cache_dir))
-    };
+    let resolve =
+        |dependency: &DependencyConfig| accept::quietly(|| deps::resolve(dependency, work_dir));
 
     let mut resolved = resolve(&dependency);
 

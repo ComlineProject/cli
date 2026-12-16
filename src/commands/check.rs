@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use comline_core::package::config::dependency::OLD_DEPS_CACHE_DIR;
 use miette::Result;
 
 use crate::commands::{core_err, ensure_package};
@@ -27,6 +28,12 @@ pub fn run(work_dir: &Path) -> Result<()> {
     })?;
     for warning in context.rendered_warnings() {
         ui::warn(warning);
+    }
+    if work_dir.join(OLD_DEPS_CACHE_DIR).is_dir() {
+        ui::note(format!(
+            "{OLD_DEPS_CACHE_DIR}/ is no longer used: git dependencies are fetched into the shared \
+             cache (`comline cache dir`). `comline store prune` removes it"
+        ));
     }
 
     ui::success("Check passed");

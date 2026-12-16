@@ -23,7 +23,11 @@ use crate::util::*;
 /// and stderr are all a terminal, so the command asks.
 fn on_a_terminal(project: &Path, args: &[&str]) -> OsSession {
     let mut command = Command::new(env!("CARGO_BIN_EXE_comline"));
-    command.current_dir(project).arg("--plain").args(args);
+    command
+        .current_dir(project)
+        .env("COMLINE_CACHE", crate::util::test_cache())
+        .arg("--plain")
+        .args(args);
     let mut session = OsSession::spawn(command).unwrap();
     session.set_expect_timeout(Some(Duration::from_secs(60)));
     session
