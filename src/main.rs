@@ -211,6 +211,7 @@ fn run(cli: Cli) -> Result<()> {
             no_external_std,
             dependencies,
             generate_deps,
+            variants,
             validate_on_decode,
             dry_run,
             list,
@@ -231,6 +232,10 @@ fn run(cli: Cli) -> Result<()> {
                 validate_on_decode: validate_on_decode.as_deref(),
                 dependencies: dependencies.as_deref(),
                 generate_dependencies: generate_deps,
+                variants: variants
+                    .iter()
+                    .map(|(dependency, variant)| (dependency.as_str(), variant.as_str()))
+                    .collect(),
                 ..Default::default()
             };
             commands::generation::run(&work_dir, config, &overrides, dry_run, list, watch)

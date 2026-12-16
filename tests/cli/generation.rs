@@ -2048,6 +2048,68 @@ fn a_path_dependency_links_to_its_own_crate() {
     assert!(!rust.join("deps/shared").exists(), "no copy of `shared`");
 }
 
+/// `--variant` links the variant of a dependency its own comline.toml
+/// declares, generated from that variant's file (generation#205).
+#[test]
+fn a_variant_flag_links_that_variant_of_a_dependency() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = app_and_shared_linking(temp.path());
+    let shared = temp.path().join("shared");
+    fs::write(
+        shared.join("comline.toml"),
+        format!("{LINKED}\n[variants]\nasync = \"comline.async.toml\"\n"),
+    )
+    .unwrap();
+    fs::write(
+        shared.join("comline.async.toml"),
+        format!("{LINKED}out = \"generated/async\"\npackage_name = \"shared-async\"\n"),
+    )
+    .unwrap();
+    comline_cmd()
+        .current_dir(&shared)
+        .args([
+            "generation",
+            "--config",
+            "comline.async.toml",
+            "--target",
+            "rust",
+        ])
+        .assert()
+        .success();
+
+    comline_cmd()
+        .current_dir(&app)
+        .args([
+            "generation",
+            "--target",
+            "rust",
+            "--variant",
+            "shared=async",
+        ])
+        .assert()
+        .success();
+    let cargo = fs::read_to_string(app.join("generated/rust/Cargo.toml")).unwrap();
+    assert!(
+        cargo.contains(
+            "shared = { package = \"shared-async\", path = \"../../../shared/generated/async/rust\" }"
+        ),
+        "{cargo}"
+    );
+
+    comline_cmd()
+        .current_dir(&app)
+        .args(["generation", "--target", "rust", "--variant", "shared=fast"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("has no variant `fast`"));
+    comline_cmd()
+        .current_dir(&app)
+        .args(["generation", "--variant", "shared"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("isn't `<dependency>=<variant>`"));
+}
+
 /// Not generated yet, or edited since, the dependency's crate is refused,
 /// saying where to generate it, and nothing is written.
 #[test]
