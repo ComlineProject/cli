@@ -2096,6 +2096,24 @@ fn a_variant_flag_links_that_variant_of_a_dependency() {
         "{cargo}"
     );
 
+    // The same configuration, named by its file from the current directory
+    fs::remove_dir_all(app.join("generated")).unwrap();
+    comline_cmd()
+        .current_dir(&app)
+        .args([
+            "generation",
+            "--target",
+            "rust",
+            "--variant",
+            "shared=../shared/comline.async.toml",
+        ])
+        .assert()
+        .success();
+    assert_eq!(
+        fs::read_to_string(app.join("generated/rust/Cargo.toml")).unwrap(),
+        cargo
+    );
+
     comline_cmd()
         .current_dir(&app)
         .args(["generation", "--target", "rust", "--variant", "shared=fast"])

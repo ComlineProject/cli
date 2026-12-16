@@ -392,7 +392,8 @@ Examples:
 
         /// Link this variant of a dependency, `<dependency>=<variant>`: one
         /// of the configurations its own comline.toml declares under
-        /// `[variants]`. Repeatable; over `[generate.variants]`
+        /// `[variants]`, or a `.toml` file (from the current directory) that
+        /// configures it, wherever it is. Repeatable; over `[generate.variants]`
         #[arg(long = "variant", value_name = "DEPENDENCY=VARIANT", value_parser = parse_variant)]
         variants: Vec<(String, String)>,
 
