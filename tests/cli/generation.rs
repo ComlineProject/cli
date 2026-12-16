@@ -2048,18 +2048,14 @@ fn a_path_dependency_links_to_its_own_crate() {
     assert!(!rust.join("deps/shared").exists(), "no copy of `shared`");
 }
 
-/// `--variant` links the variant of a dependency its own comline.toml
-/// declares, generated from that variant's file (generation#205).
+/// A file configuring a dependency, named in `comline.toml`
+/// (`dependency.<name>.config`) or with `--dependency-config`, is how it's
+/// generated and what's linked of it.
 #[test]
-fn a_variant_flag_links_that_variant_of_a_dependency() {
+fn a_dependency_is_linked_as_the_file_named_for_it_configures_it() {
     let temp = tempfile::tempdir().unwrap();
     let app = app_and_shared_linking(temp.path());
     let shared = temp.path().join("shared");
-    fs::write(
-        shared.join("comline.toml"),
-        format!("{LINKED}\n[variants]\nasync = \"comline.async.toml\"\n"),
-    )
-    .unwrap();
     fs::write(
         shared.join("comline.async.toml"),
         format!("{LINKED}out = \"generated/async\"\npackage_name = \"shared-async\"\n"),
@@ -2077,15 +2073,17 @@ fn a_variant_flag_links_that_variant_of_a_dependency() {
         .assert()
         .success();
 
+    let app_toml = fs::read_to_string(app.join("comline.toml")).unwrap();
+    fs::write(
+        app.join("comline.toml"),
+        format!(
+            "{app_toml}\n[generate.target.dependency.shared]\nconfig = \"../shared/comline.async.toml\"\n"
+        ),
+    )
+    .unwrap();
     comline_cmd()
         .current_dir(&app)
-        .args([
-            "generation",
-            "--target",
-            "rust",
-            "--variant",
-            "shared=async",
-        ])
+        .args(["generation", "--target", "rust"])
         .assert()
         .success();
     let cargo = fs::read_to_string(app.join("generated/rust/Cargo.toml")).unwrap();
@@ -2096,7 +2094,8 @@ fn a_variant_flag_links_that_variant_of_a_dependency() {
         "{cargo}"
     );
 
-    // The same configuration, named by its file from the current directory
+    // The same, for one run, from the current directory
+    fs::write(app.join("comline.toml"), &app_toml).unwrap();
     fs::remove_dir_all(app.join("generated")).unwrap();
     comline_cmd()
         .current_dir(&app)
@@ -2104,7 +2103,7 @@ fn a_variant_flag_links_that_variant_of_a_dependency() {
             "generation",
             "--target",
             "rust",
-            "--variant",
+            "--dependency-config",
             "shared=../shared/comline.async.toml",
         ])
         .assert()
@@ -2116,16 +2115,24 @@ fn a_variant_flag_links_that_variant_of_a_dependency() {
 
     comline_cmd()
         .current_dir(&app)
-        .args(["generation", "--target", "rust", "--variant", "shared=fast"])
+        .args([
+            "generation",
+            "--target",
+            "rust",
+            "--dependency-config",
+            "nope=../shared/comline.async.toml",
+        ])
         .assert()
         .failure()
-        .stderr(predicate::str::contains("has no variant `fast`"));
+        .stderr(predicate::str::contains(
+            "a configuration is named for `nope`",
+        ));
     comline_cmd()
         .current_dir(&app)
-        .args(["generation", "--variant", "shared"])
+        .args(["generation", "--dependency-config", "shared"])
         .assert()
         .failure()
-        .stderr(predicate::str::contains("isn't `<dependency>=<variant>`"));
+        .stderr(predicate::str::contains("isn't `<dependency>=<file.toml>`"));
 }
 
 /// Not generated yet, or edited since, the dependency's crate is refused,

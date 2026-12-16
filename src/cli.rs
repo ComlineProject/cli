@@ -347,7 +347,7 @@ Each target's files are drawn as a tree. `--list` prints them one per line inste
 Examples:
   comline generation
   comline gen --target rust --out ./bindings
-  comline generation --variant shared=async
+  comline generation --dependency-config shared=../shared/comline.async.toml
   comline generation --watch
   comline generation clean"
     )]
@@ -390,12 +390,16 @@ Examples:
         #[arg(long)]
         generate_deps: bool,
 
-        /// Link this variant of a dependency, `<dependency>=<variant>`: one
-        /// of the configurations its own comline.toml declares under
-        /// `[variants]`, or a `.toml` file (from the current directory) that
-        /// configures it, wherever it is. Repeatable; over `[generate.variants]`
-        #[arg(long = "variant", value_name = "DEPENDENCY=VARIANT", value_parser = parse_variant)]
-        variants: Vec<(String, String)>,
+        /// Generate a linked dependency as a file configuring it says,
+        /// `<dependency>=<file.toml>` (from the current directory), wherever
+        /// it is, and link what it generates. Repeatable; over a target's
+        /// `[generate.target.dependency.<name>]`
+        #[arg(
+            long = "dependency-config",
+            value_name = "DEPENDENCY=FILE",
+            value_parser = parse_dependency_config
+        )]
+        dependency_configs: Vec<(String, String)>,
 
         /// Run `@validators` checks while decoding: `collect` (the default:
         /// fail with every failure) or `first` (fail with the first). Turning
@@ -1093,14 +1097,15 @@ Examples:
     },
 }
 
-/// `--variant`'s `<dependency>=<variant>`.
-fn parse_variant(value: &str) -> Result<(String, String), String> {
+/// `--dependency-config`'s `<dependency>=<file.toml>`.
+fn parse_dependency_config(value: &str) -> Result<(String, String), String> {
     match value.split_once('=') {
-        Some((dependency, variant)) if !dependency.is_empty() && !variant.is_empty() => {
-            Ok((dependency.to_string(), variant.to_string()))
+        Some((dependency, file)) if !dependency.is_empty() && !file.is_empty() => {
+            Ok((dependency.to_string(), file.to_string()))
         }
         _ => Err(format!(
-            "`{value}` isn't `<dependency>=<variant>`, e.g. `--variant shared=async`"
+            "`{value}` isn't `<dependency>=<file.toml>`, e.g. \
+             `--dependency-config shared=../shared-async.toml`"
         )),
     }
 }
@@ -1110,13 +1115,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_variant_is_a_dependency_and_its_variant() {
+    fn a_dependency_config_is_a_dependency_and_a_file() {
         assert_eq!(
-            parse_variant("shared=async"),
-            Ok(("shared".to_string(), "async".to_string()))
+            parse_dependency_config("shared=../a.toml"),
+            Ok(("shared".to_string(), "../a.toml".to_string()))
         );
-        for bad in ["shared", "=async", "shared=", ""] {
-            assert!(parse_variant(bad).is_err(), "{bad}");
+        for bad in ["shared", "=a.toml", "shared=", ""] {
+            assert!(parse_dependency_config(bad).is_err(), "{bad}");
         }
     }
 
