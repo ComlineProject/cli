@@ -211,7 +211,7 @@ fn run(cli: Cli) -> Result<()> {
             no_external_std,
             dependencies,
             generate_deps,
-            variants,
+            dependency_configs,
             validate_on_decode,
             dry_run,
             list,
@@ -232,9 +232,9 @@ fn run(cli: Cli) -> Result<()> {
                 validate_on_decode: validate_on_decode.as_deref(),
                 dependencies: dependencies.as_deref(),
                 generate_dependencies: generate_deps,
-                variants: variants
+                dependency_configs: dependency_configs
                     .iter()
-                    .map(|(dependency, variant)| (dependency.as_str(), variant.as_str()))
+                    .map(|(dependency, file)| (dependency.as_str(), file.as_str()))
                     .collect(),
                 ..Default::default()
             };
