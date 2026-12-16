@@ -27,13 +27,13 @@ fn scaffolds_a_buildable_project() {
         "{comline_toml}"
     );
     assert!(root.join("src/greeting.ids").exists());
-    // The version history is committed; only fetched dependencies are ignored.
+    // The version history is committed; git dependencies are fetched into
+    // the shared cache, outside the package.
     let gitignore = fs::read_to_string(root.join(".gitignore")).unwrap();
     assert!(
-        gitignore.lines().any(|l| l == ".comline/deps-cache/"),
+        !gitignore.lines().any(|l| l.starts_with(".comline/")),
         "{gitignore}"
     );
-    assert!(!gitignore.lines().any(|l| l == ".comline/"), "{gitignore}");
     // What a migration or a reset sets aside is not the history: it shows in
     // `git status` until `comline store prune`, but is never committed by
     // accident.

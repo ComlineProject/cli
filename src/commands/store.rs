@@ -13,8 +13,9 @@
 //! - `status`, `verify` and `migrate --check` only read.
 //! - `migrate` is the migration, and finishes an interrupted one.
 //! - `prune` removes the backups a migration or a reset left, once the store
-//!   that replaced them passes `verify`: on a terminal it lists them and asks;
-//!   without one it needs `--force`.
+//!   that replaced them passes `verify`, and the git checkouts a package kept
+//!   in `.comline/deps-cache/` before the shared cache (core#346): on a
+//!   terminal it lists them and asks; without one it needs `--force`.
 //! - `reset` moves a store aside (nothing is deleted): on a terminal it shows
 //!   what it will do and asks; without one it needs `--force`.
 //!
@@ -30,6 +31,7 @@ use comline_core::package::build::cas::migrate::{
     backups, resetting_dir, Check, Consent, Engine, MigrateOptions, Migrated, Report,
 };
 use comline_core::package::build::cas::object_store::{StoreError, StoreState};
+use comline_core::package::config::dependency::OLD_DEPS_CACHE_DIR;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::ensure_package;
@@ -221,7 +223,10 @@ pub fn verify(work_dir: &Path) -> Result<()> {
 pub fn prune(work_dir: &Path, force: bool) -> Result<()> {
     ensure_package(work_dir)?;
     let found = backups(work_dir).map_err(|e| error::from_core("couldn't list the backups", e))?;
-    if found.is_empty() {
+    // Git checkouts from before they moved to the shared cache (core#346),
+    // which nothing reads any more.
+    let old_cache = Some(work_dir.join(OLD_DEPS_CACHE_DIR)).filter(|dir| dir.is_dir());
+    if found.is_empty() && old_cache.is_none() {
         ui::success("No backups to remove");
         return Ok(());
     }
@@ -243,7 +248,21 @@ pub fn prune(work_dir: &Path, force: bool) -> Result<()> {
             )
             .into_diagnostic()?;
         }
-        let question = format!("Remove {} backup(s)? This cannot be undone.", found.len());
+        if let Some(dir) = &old_cache {
+            writeln!(
+                output,
+                "  {} (git checkouts from before the shared cache, which nothing reads)",
+                ui::shown_path(work_dir, dir)
+            )
+            .into_diagnostic()?;
+        }
+        let question = match (found.len(), &old_cache) {
+            (0, _) => "Remove the old checkouts?".to_string(),
+            (n, None) => format!("Remove {n} backup(s)? This cannot be undone."),
+            (n, Some(_)) => {
+                format!("Remove {n} backup(s) and the old checkouts? This cannot be undone.")
+            }
+        };
         let stdin = io::stdin();
         if !ask(&mut stdin.lock(), &mut output, &question)? {
             ui::note("Cancelled: nothing was removed");
@@ -254,6 +273,18 @@ pub fn prune(work_dir: &Path, force: bool) -> Result<()> {
         return Err(CliError::PruneConfirmationRequired.into());
     };
 
+    if let Some(dir) = &old_cache {
+        std::fs::remove_dir_all(dir)
+            .into_diagnostic()
+            .wrap_err_with(|| format!("failed to remove `{}`", dir.display()))?;
+        ui::success(format!(
+            "Removed the old checkouts in {}",
+            ui::shown_path(work_dir, dir)
+        ));
+    }
+    if found.is_empty() {
+        return Ok(());
+    }
     let pruned = Engine::current()
         .prune(work_dir, consent)
         .map_err(|e| error::from_core("couldn't prune the backups", e))?;

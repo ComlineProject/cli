@@ -71,7 +71,7 @@ my-api/
 ├── comline.toml      # where `generation` writes code and how (all-commented by default)
 ├── src/
 │   └── main.ids      # a sample enum + struct to build on
-└── .gitignore        # ignores .comline/deps-cache/
+└── .gitignore        # ignores what `store migrate`/`reset` set aside
 ```
 
 `config.idp` starts as:
@@ -97,9 +97,9 @@ reduced to a valid Comline identifier (letters, digits and `_`), so
 
 After the first `comline package build`, a `.comline/` directory appears next to
 `config.idp`. It holds the content-addressable store (`objects/`) and the version
-ref (`refs/heads/main`). It is the package's version history, so commit it.
-Only `.comline/deps-cache/`, where git dependencies are fetched, is a local cache;
-the scaffold's `.gitignore` ignores that and nothing else.
+ref (`refs/heads/main`). It is the package's version history, so commit it. Git dependencies aren't
+fetched into it: they go to the shared cache outside the package
+([`comline cache`](#comline-cache)).
 
 ## Versioning model
 
@@ -182,8 +182,8 @@ comline package check
 ```
 
 Parse, resolve and validate every schema and the package config, reporting the
-first error found. It writes **nothing** to `.comline/` (beyond fetching git
-dependencies into `.comline/deps-cache/`) and does **not** bump the version —
+first error found. It writes **nothing** to `.comline/` (git dependencies are fetched
+into the shared cache) and does **not** bump the version —
 safe to run from editors, pre-commit hooks and CI lint steps.
 
 ```bash
@@ -285,35 +285,43 @@ consumer's directory they say where the package is.
 #### `comline config init`
 
 ```
-comline config init [--package <dir>]
+comline config init [--package <dir> | --git <uri> [--commit <sha>]]
 ```
 
 - **In a package:** write the default `comline.toml` (the one `package new`
   writes, every setting commented out). `--package` is refused there: a
   package's file configures the package itself.
 - **Anywhere else:** write a consumer's `comline.toml` naming the package it
-  generates. The package is `--package`'s directory or, on a terminal, asked
-  for:
+  generates. The package is `--package`'s directory, the commit `--git` and
+  `--commit` name of a repository holding it at its root, or, on a terminal,
+  asked for:
 
   ```text
   Where is the package?
     1) A directory on disk
-    2) A git repository (not available yet)
+    2) A git repository
     3) A registry (not available yet)
   >
   ```
 
-  Without a terminal, `--package` is needed (exit `2`). The directory is
-  checked first: one with no `config.idp` is refused, and nothing is written.
-  It's given from where the command runs and written from the file's
-  directory, so `comline config init --path apps/client --package api` writes
-  `package = "../../api"`.
+  Without a terminal, `--package` or `--git` with `--commit` is needed (exit
+  `2`); with one, `--git` without `--commit` asks for the commit. The package
+  is checked first, and nothing is written for one that doesn't resolve:
+  - a directory needs a `config.idp`. It's given from where the command runs
+    and written from the file's directory, so
+    `comline config init --path apps/client --package api` writes
+    `package = "../../api"`;
+  - a commit is named by its SHA (a branch or tag would move on), fetched into
+    the shared cache ([`comline cache`](#comline-cache)), and needs a
+    `config.idp` at the repository's root. It's written as
+    `package = { git = "<uri>", commit = "<sha>" }`.
 
 Fails if the directory already has a `comline.toml`.
 
 ```bash
 comline config init
 comline config init --package ../api
+comline config init --git https://github.com/acme/api --commit 4f2c9e1d…
 ```
 
 #### `comline config show`
@@ -354,7 +362,8 @@ so an entry that wouldn't resolve is never written:
 - `<dir>` — a package on disk, relative to this package's directory (written to
   `config.idp` as given);
 - `--git <uri> --commit <sha> --version <version>` — a commit of a git
-  repository, fetched into `.comline/deps-cache/` with the `git` binary.
+  repository, fetched into the shared cache ([`comline cache`](#comline-cache))
+  with the `git` binary.
   `--version` is the version that commit stands for.
 
 The entry goes into `config.idp`'s `dependencies` block, created at the end of
@@ -383,8 +392,8 @@ comline deps pin <name> [--commit <sha> --version <version>] [--accept-unverifie
 Pin a dependency's `hash` to the content it has now. For a dependency that
 changed on purpose: `check` and `build` fail on the old pin
 (`hash mismatch`) until it's updated. The dependency is resolved first, the way
-[`deps add`](#comline-deps-add) resolves it (a git pin is fetched into
-`.comline/deps-cache/`, then compiled), so a dependency that doesn't resolve is
+[`deps add`](#comline-deps-add) resolves it (a git pin is fetched into the
+shared cache, then compiled), so a dependency that doesn't resolve is
 never pinned. Only its entry in `config.idp` changes; every other line is left
 as written. An entry written without a hash (`deps add --no-hash`) gains one.
 
@@ -542,7 +551,7 @@ environment variable makes a command migrate or reset by itself.
   records, and the backups there are. Reads only.
 - `migrate` migrates the store a step at a time. The new store is written beside
   the old one (`.comline.migrating/`), verified, and swapped in; the old one is
-  kept as `.comline.format-N.bak/`, and `deps-cache/` moves with the new store.
+  kept as `.comline.format-N.bak/`.
   An interrupted migration is finished by running it again; on a migrated store
   it does nothing.
   - `--check` plans the migration and stops. It writes nothing, and prints what
@@ -560,13 +569,15 @@ environment variable makes a command migrate or reset by itself.
   and every version decodes. A damaged store names the file (exit `1`). Reads
   only.
 - `prune` removes the `.comline.format-N.bak/` backups, only if the store that
-  replaced them passes `verify`. Nothing else removes one, however old. On a
-  terminal it lists exactly the backups it would remove and asks; without one it
-  refuses with exit `2` unless `--force` is given. With no backups it says so,
-  asks nothing and exits `0`.
+  replaced them passes `verify`. Nothing else removes one, however old. It also
+  removes `.comline/deps-cache/`, where git dependencies were checked out before
+  the shared cache (`package check` says when there's one). On a terminal it
+  lists exactly what it would remove and asks; without one it refuses with exit
+  `2` unless `--force` is given. With nothing to remove it says so, asks nothing
+  and exits `0`.
 - `reset` moves `.comline/` to `.comline.format-N.bak/` and starts a new store
   at the next build. It is for a store with no path to the current format. It
-  deletes nothing, `deps-cache/` stays, and a store written by a newer comline
+  deletes nothing, and a store written by a newer comline
   is never reset. On a terminal it shows what it will do and asks; without one
   it refuses with exit `2` unless `--force` is given. To delete the history for
   good, run `prune` after it. Generated code is left alone; `generation clean`
@@ -605,6 +616,26 @@ comline store diff 0.1.0-dev.1 HEAD
 
 Fails with exit `2` if the package has never been built, and exit `1` if an
 argument matches no stored version (the error lists the versions that exist).
+
+### `comline cache`
+
+```
+comline cache dir
+comline cache clean
+```
+
+Git dependencies, and packages a consumer's `comline.toml` names by a git
+commit, are fetched into one cache shared by every package and consumer on the
+machine: `COMLINE_CACHE` when it's set, else `comline` in the platform's cache
+directory (`$XDG_CACHE_HOME` or `~/.cache` on Linux, `~/Library/Caches` on
+macOS, `%LOCALAPPDATA%` on Windows). Each repository is kept once, and each
+pinned commit is checked out once, whoever asks for it. A checkout that was
+changed by hand is checked out again, and the log says so.
+
+- `dir` prints where the cache is.
+- `clean` removes every repository and checkout in it (its `git/`). They're
+  fetched again when next resolved, so it asks nothing. The directory
+  `COMLINE_CACHE` names is left in place.
 
 ### `comline generation`
 

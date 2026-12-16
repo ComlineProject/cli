@@ -9,6 +9,7 @@ mod util;
 mod accept;
 mod add;
 mod build;
+mod cache;
 mod check;
 mod clean;
 mod conformance;

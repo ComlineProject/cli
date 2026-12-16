@@ -4,6 +4,7 @@
 pub mod accept;
 pub mod add;
 pub mod build;
+pub mod cache;
 pub mod check;
 pub mod clean;
 pub mod completions;

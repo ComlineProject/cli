@@ -62,11 +62,11 @@ pub enum CliError {
     NothingFound(PathBuf),
 
     /// `comline config init` outside a package, with no terminal to ask on
-    /// and no `--package`.
+    /// and no `--package` or `--git`.
     #[error("`{}` is not a package, so its comline.toml has to name the package it generates", .0.display())]
     #[diagnostic(help(
-        "pass `--package <dir>`, or run this on a terminal to be asked; in a package's own \
-         directory, it writes that package's comline.toml"
+        "pass `--package <dir>`, or `--git <uri> --commit <sha>`, or run this on a terminal to be \
+         asked; in a package's own directory, it writes that package's comline.toml"
     ))]
     PackageRequired(PathBuf),
 
@@ -89,8 +89,8 @@ pub enum CliError {
     #[diagnostic(help(
         "no command changes `.comline/` to get past this. `comline store status` says what \
          there is; `comline store migrate` (`--check` shows what it would do first) migrates \
-         it, and `comline store reset` moves it aside to start a new history, keeping \
-         `.comline/deps-cache/` and deleting nothing"
+         it, and `comline store reset` moves it aside to start a new history, deleting \
+         nothing"
     ))]
     Store(StoreError),
 
@@ -178,6 +178,8 @@ pub fn from_locate(report: miette::Report) -> miette::Report {
             package: ui::from_here(&package),
         }
         .into(),
+        // Says what failed and what was asked for; nothing to add.
+        Ok(git @ ConfigError::GitPackage { .. }) => git.into(),
         Err(report) => report,
     }
 }

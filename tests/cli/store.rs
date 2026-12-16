@@ -421,6 +421,42 @@ fn prune_with_nothing_to_remove_says_so() {
     assert_eq!(snapshot(&project), before);
 }
 
+/// Git checkouts from before the shared cache (core#346): `package check`
+/// says they're unused, and `store prune` removes them with the backups.
+#[test]
+fn prune_removes_the_old_git_checkouts() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = built_project(temp.path());
+    let old = project.join(".comline/deps-cache/dep/config.idp");
+    fs::create_dir_all(old.parent().unwrap()).unwrap();
+    fs::write(&old, "").unwrap();
+
+    comline_cmd()
+        .current_dir(&project)
+        .args(["package", "check"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(
+            ".comline/deps-cache/ is no longer used",
+        ));
+    comline_cmd()
+        .current_dir(&project)
+        .args(["store", "prune"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--force"));
+    assert!(old.exists(), "not without confirmation");
+
+    comline_cmd()
+        .current_dir(&project)
+        .args(["store", "prune", "--force"])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("Removed the old checkouts"));
+    assert!(!project.join(".comline/deps-cache").exists());
+    assert!(project.join(".comline").is_dir(), "the store stays");
+}
+
 #[test]
 fn prune_without_a_terminal_needs_force_and_removes_nothing() {
     let temp = tempfile::tempdir().unwrap();

@@ -16,7 +16,8 @@ use miette::Result;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use cli::{
-    Cli, Commands, ConfigCommand, DepsCommand, GenerationCommand, PackageCommand, StoreCommand,
+    CacheCommand, Cli, Commands, ConfigCommand, DepsCommand, GenerationCommand, PackageCommand,
+    StoreCommand,
 };
 
 fn main() -> ExitCode {
@@ -151,8 +152,17 @@ fn run(cli: Cli) -> Result<()> {
             } => commands::release::run(&work_dir, version.as_deref(), raise, reason, yes),
         },
         Commands::Config { command } => match command {
-            ConfigCommand::Init { package } => {
-                commands::config::init(&work_dir, package.as_deref())
+            ConfigCommand::Init {
+                package,
+                git,
+                commit,
+            } => {
+                let source = match (package, git) {
+                    (Some(dir), _) => Some(commands::config::Source::Dir(dir)),
+                    (None, Some(uri)) => Some(commands::config::Source::Git { uri, commit }),
+                    (None, None) => None,
+                };
+                commands::config::init(&work_dir, source)
             }
             ConfigCommand::Show => commands::config::show(&work_dir, config),
             ConfigCommand::Check => commands::config::check(&work_dir, config),
@@ -225,6 +235,10 @@ fn run(cli: Cli) -> Result<()> {
             };
             commands::generation::run(&work_dir, config, &overrides, dry_run, list, watch)
         }
+        Commands::Cache { command } => match command {
+            CacheCommand::Dir => commands::cache::dir(),
+            CacheCommand::Clean => commands::cache::clean(),
+        },
         Commands::Store { command } => match command {
             StoreCommand::Status => commands::store::status(&work_dir),
             StoreCommand::Migrate {

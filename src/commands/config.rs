@@ -9,11 +9,14 @@
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
-use comline_codegen::config::{self as gen_config, Overrides, VersionSpec, FILE_NAME};
+use comline_codegen::config::{
+    self as gen_config, Overrides, PackageRef, PackageSource, VersionSpec, FILE_NAME,
+};
 use comline_codegen::Mode;
 use comline_codegen_pipeline::linking::{absolute, plain, relative};
 use comline_codegen_pipeline::locate::Located;
 use comline_core::package::config::is_package_path;
+use comline_core::package::deps;
 use miette::{miette, IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::{core_err, doc, locate, new};
@@ -21,32 +24,54 @@ use crate::error::CliError;
 use crate::ui;
 
 /// Where a consumer's package comes from, as `config init` asks for it.
-/// Only a directory can be picked for now; the others are listed so it's
-/// known they're coming (cli#205 §5a).
+/// A registry can't be picked yet; it's listed so it's known it's coming
+/// (cli#205 §5a).
 const SOURCES: &[(&str, bool)] = &[
     ("A directory on disk", true),
-    ("A git repository", false),
+    ("A git repository", true),
     ("A registry", false),
 ];
 
+/// The package a consumer's `comline.toml` generates, as given on the
+/// command line.
+pub enum Source {
+    /// `--package`: its directory, from where the command runs.
+    Dir(PathBuf),
+    /// `--git`, and `--commit` if given: a terminal is asked for a missing
+    /// commit.
+    Git { uri: String, commit: Option<String> },
+}
+
+/// A consumer's package, checked: what its `package` key is written from.
+#[derive(Debug, PartialEq, Eq)]
+enum Package {
+    /// Its directory, absolute.
+    Dir(PathBuf),
+    /// A commit of a git repository holding it at its root, fetched.
+    Git { uri: String, commit: String },
+}
+
 /// `comline config init`: in a package, its default `comline.toml`; anywhere
-/// else, a consumer's, naming the package (`--package`, or asked for on a
-/// terminal). Never over a `comline.toml` that exists.
-pub fn init(work_dir: &Path, package: Option<&Path>) -> Result<()> {
+/// else, a consumer's, naming the package (`--package`, `--git`, or asked
+/// for on a terminal). Never over a `comline.toml` that exists.
+pub fn init(work_dir: &Path, source: Option<Source>) -> Result<()> {
     let path = work_dir.join(FILE_NAME);
     if path.exists() {
         return Err(miette!("`{}` already exists", path.display()));
     }
 
     if is_package_path(work_dir) {
-        if let Some(package) = package {
+        if let Some(source) = source {
+            let named = match source {
+                Source::Dir(dir) => format!("`{}`", dir.display()),
+                Source::Git { uri, .. } => format!("the package in `{uri}`"),
+            };
             return Err(miette!(
                 help = "a package's comline.toml configures the package itself; a \
                         comline.toml that generates another package goes in the \
                         consumer's own directory",
-                "`{}` is a package, so its comline.toml can't generate `{}`",
+                "`{}` is a package, so its comline.toml can't generate {named}",
                 work_dir.display(),
-                package.display()
             ));
         }
         write(&path, new::COMLINE_TOML)?;
@@ -57,17 +82,46 @@ pub fn init(work_dir: &Path, package: Option<&Path>) -> Result<()> {
     if !work_dir.is_dir() {
         return Err(miette!("`{}` is not a directory", work_dir.display()));
     }
-    let package = match package {
-        Some(package) => resolve(package)?,
+    let package = match source {
+        Some(Source::Dir(dir)) => Package::Dir(resolve(&dir)?),
+        Some(Source::Git {
+            uri,
+            commit: Some(commit),
+        }) => resolve_git(&uri, &commit)?,
+        Some(Source::Git { uri, commit: None }) if interactive() => {
+            let (input, output) = (&mut io::stdin().lock(), &mut io::stdout().lock());
+            loop {
+                let commit = prompt(input, output, "Commit (its SHA): ")?;
+                match resolve_git(&uri, &commit) {
+                    Ok(package) => break package,
+                    Err(e) => writeln!(output, "{e:?}").into_diagnostic()?,
+                }
+            }
+        }
+        Some(Source::Git { commit: None, .. }) => {
+            return Err(miette!(
+                help = "pass `--commit <sha>`, or run this on a terminal to be asked",
+                "`--git` needs the commit to use"
+            ))
+        }
         None if interactive() => ask_source(&mut io::stdin().lock(), &mut io::stdout().lock())?,
         None => return Err(CliError::PackageRequired(work_dir.to_path_buf()).into()),
     };
 
-    // Typed from where the command runs; written from the file's directory.
-    let written = relative(&plain(&absolute(work_dir)?), &package);
+    let written = match &package {
+        // Typed from where the command runs; written from the file's directory.
+        Package::Dir(dir) => toml_string(&relative(&plain(&absolute(work_dir)?), dir)),
+        Package::Git { uri, commit } => {
+            format!(
+                "{{ git = {}, commit = {} }}",
+                toml_string(uri),
+                toml_string(commit)
+            )
+        }
+    };
     write(&path, &consumer_toml(&written))?;
     ui::success(format!("Wrote {}", path.display()));
-    ui::detail(format!("package = \"{written}\""));
+    ui::detail(format!("package = {written}"));
     ui::detail("next: comline generation");
     Ok(())
 }
@@ -82,10 +136,38 @@ fn resolve(dir: &Path) -> Result<PathBuf> {
     Ok(package)
 }
 
+/// The package in `uri` at `commit`: fetched into the shared cache, and
+/// refused unless the commit has a `config.idp` at the repository's root.
+/// A commit is named by its SHA: the cache keeps a checkout by the name it's
+/// fetched by, and a branch or tag moves on.
+fn resolve_git(uri: &str, commit: &str) -> Result<Package> {
+    if !(7..=64).contains(&commit.len()) || !commit.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(miette!(
+            help = "a branch or tag moves on, and the package would change under the \
+                    comline.toml; `git rev-parse <name>` gives its commit",
+            "`{commit}` isn't a commit's SHA"
+        ));
+    }
+    let spinner = ui::spinner("fetching");
+    let checkout = deps::git_checkout(uri, commit);
+    ui::finish_spinner(spinner);
+    let checkout =
+        checkout.map_err(|e| core_err(&format!("couldn't fetch `{uri}` at {commit}"), e))?;
+    if !is_package_path(&checkout) {
+        return Err(miette!(
+            "`{uri}` at {commit} has no config.idp at the repository's root, so it isn't a Comline package"
+        ));
+    }
+    Ok(Package::Git {
+        uri: uri.to_string(),
+        commit: commit.to_string(),
+    })
+}
+
 /// Ask where the package is: the menu of [`SOURCES`], then its details.
-/// A source that isn't available yet, or a directory that isn't a package,
+/// A source that isn't available yet, or an answer that isn't a package,
 /// is said and asked again; the end of input stops.
-fn ask_source(input: &mut impl BufRead, output: &mut impl Write) -> Result<PathBuf> {
+fn ask_source(input: &mut impl BufRead, output: &mut impl Write) -> Result<Package> {
     loop {
         writeln!(output, "Where is the package?").into_diagnostic()?;
         for (n, (source, available)) in SOURCES.iter().enumerate() {
@@ -101,29 +183,42 @@ fn ask_source(input: &mut impl BufRead, output: &mut impl Write) -> Result<PathB
             .parse::<usize>()
             .ok()
             .and_then(|n| n.checked_sub(1))
-            .and_then(|n| SOURCES.get(n));
-        match chosen {
-            Some((_, true)) => {}
-            Some((source, false)) => {
+            .filter(|n| *n < SOURCES.len());
+        match chosen.map(|n| (n, SOURCES[n])) {
+            Some((0, _)) => loop {
+                let dir = prompt(input, output, "Path to the package: ")?;
+                if dir.is_empty() {
+                    continue;
+                }
+                match resolve(Path::new(&dir)) {
+                    Ok(package) => return Ok(Package::Dir(package)),
+                    Err(e) => writeln!(output, "{e}").into_diagnostic()?,
+                }
+            },
+            Some((1, _)) => loop {
+                let uri = prompt(input, output, "Git repository: ")?;
+                if uri.is_empty() {
+                    continue;
+                }
+                let commit = prompt(input, output, "Commit (its SHA): ")?;
+                match resolve_git(&uri, &commit) {
+                    Ok(package) => return Ok(package),
+                    Err(e) => writeln!(output, "{e:?}").into_diagnostic()?,
+                }
+            },
+            Some((_, (source, _))) => {
                 writeln!(output, "{source} isn't available yet\n").into_diagnostic()?;
-                continue;
             }
             None => {
                 writeln!(output, "Pick 1 to {}\n", SOURCES.len()).into_diagnostic()?;
-                continue;
-            }
-        }
-        loop {
-            let dir = prompt(input, output, "Path to the package: ")?;
-            if dir.is_empty() {
-                continue;
-            }
-            match resolve(Path::new(&dir)) {
-                Ok(package) => return Ok(package),
-                Err(e) => writeln!(output, "{e}").into_diagnostic()?,
             }
         }
     }
+}
+
+/// `value` as a TOML string, quoted and escaped.
+fn toml_string(value: &str) -> String {
+    toml::Value::String(value.to_string()).to_string()
 }
 
 /// One answer, trimmed. The end of input is an error: nothing was written.
@@ -142,14 +237,13 @@ fn interactive() -> bool {
     io::stdin().is_terminal() && io::stdout().is_terminal()
 }
 
-/// A consumer's `comline.toml`: the package it generates, then the
-/// settings a package's own file has, all commented out.
+/// A consumer's `comline.toml`: the package it generates (`package`, as
+/// TOML), then the settings a package's own file has, all commented out.
 fn consumer_toml(package: &str) -> String {
     let (header, settings) = new::COMLINE_TOML
         .split_once("#\n# [generate]")
         .expect("the default comline.toml has a [generate] section");
     let schema = header.lines().next().unwrap_or_default();
-    let package = toml::Value::String(package.to_string());
     format!(
         "{schema}
 # comline.toml — generates the package named below into this directory:
@@ -183,7 +277,12 @@ pub fn show(work_dir: &Path, config: Option<&Path>) -> Result<()> {
             ui::from_here(&located.package)
         ),
     });
-    let package = relative(&located.dir, &located.package);
+    let package = match located.toml.package.as_ref().map(PackageRef::source) {
+        Some(Ok(PackageSource::Git { uri, commit })) => {
+            format!("{uri} at {commit} (in {})", located.package.display())
+        }
+        _ => relative(&located.dir, &located.package),
+    };
     ui::detail(format!("package: {package}"));
 
     match (targets, declared_error) {
@@ -289,7 +388,7 @@ fn versions(spec: &VersionSpec) -> String {
 mod tests {
     use super::*;
 
-    fn asked(answers: &str) -> (Result<PathBuf>, String) {
+    fn asked(answers: &str) -> (Result<Package>, String) {
         let mut output = Vec::new();
         let result = ask_source(&mut answers.as_bytes(), &mut output);
         (result, String::from_utf8(output).unwrap())
@@ -301,22 +400,65 @@ mod tests {
         std::fs::write(temp.path().join("config.idp"), "").unwrap();
         let dir = temp.path().display().to_string();
 
-        let (result, output) = asked(&format!("2\n9\n1\n{dir}\n"));
-        assert_eq!(result.unwrap(), plain(&absolute(temp.path()).unwrap()));
-        assert!(output.contains("1) A directory on disk\n"), "{output}");
-        assert!(
-            output.contains("2) A git repository (not available yet)"),
-            "{output}"
+        let (result, output) = asked(&format!("3\n9\n1\n{dir}\n"));
+        assert_eq!(
+            result.unwrap(),
+            Package::Dir(plain(&absolute(temp.path()).unwrap()))
         );
+        assert!(output.contains("1) A directory on disk\n"), "{output}");
+        assert!(output.contains("2) A git repository\n"), "{output}");
         assert!(
             output.contains("3) A registry (not available yet)"),
             "{output}"
         );
         assert!(
-            output.contains("A git repository isn't available yet"),
+            output.contains("A registry isn't available yet"),
             "{output}"
         );
         assert!(output.contains("Pick 1 to 3"), "{output}");
+    }
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+
+    #[test]
+    fn a_git_repository_is_asked_for_with_its_commit_and_fetched() {
+        use comline_core::package::config::dependency::with_cache_root;
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("api");
+        std::fs::create_dir_all(repo.join("src")).unwrap();
+        std::fs::write(
+            repo.join("config.idp"),
+            "congregation api\nspecification_version = 1\n",
+        )
+        .unwrap();
+        std::fs::write(repo.join("src/api.ids"), "").unwrap();
+        git(&repo, &["init", "--quiet"]);
+        git(&repo, &["config", "user.email", "test@example.test"]);
+        git(&repo, &["config", "user.name", "Test"]);
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "--quiet", "-m", "initial"]);
+        let sha = git(&repo, &["rev-parse", "HEAD"]);
+        let uri = repo.to_string_lossy().replace('\\', "/");
+
+        // A branch name is refused, and asked again.
+        let (result, output) = with_cache_root(&temp.path().join("cache"), || {
+            asked(&format!("2\n{uri}\nmain\n{uri}\n{sha}\n"))
+        });
+        assert_eq!(result.unwrap(), Package::Git { uri, commit: sha });
+        assert!(output.contains("`main` isn't a commit's SHA"), "{output}");
+        assert_eq!(output.matches("Git repository: ").count(), 2, "{output}");
     }
 
     #[test]
@@ -334,11 +476,11 @@ mod tests {
 
     #[test]
     fn a_consumer_file_names_its_package_and_comments_the_rest() {
-        let written = consumer_toml("../api");
+        let written = consumer_toml(&toml_string("../api"));
         assert!(written.starts_with("#:schema "), "{written}");
         assert!(written.contains("\npackage = \"../api\"\n"), "{written}");
         assert!(written.contains("\n# [generate]\n"), "{written}");
         let parsed = gen_config::ComlineToml::parse(&written).unwrap();
-        assert_eq!(parsed.package.unwrap().path(), "../api");
+        assert_eq!(parsed.package.unwrap().path(), Some("../api"));
     }
 }

@@ -54,7 +54,7 @@ pub struct Cli {
 pub const COMMAND_GROUPS: &[(&str, &[&str])] = &[
     ("Package", &["package", "deps", "fix", "fmt"]),
     ("Config", &["config"]),
-    ("Store", &["store"]),
+    ("Store", &["store", "cache"]),
     ("Generation", &["generation", "doc", "inspect"]),
     (
         "Tooling",
@@ -438,6 +438,22 @@ Examples:
         command: StoreCommand,
     },
 
+    /// Show or clean the cache git dependencies are fetched into
+    #[command(long_about = "\
+Git dependencies, and packages a `comline.toml` names by a git commit, are \
+fetched into one cache shared by every package and consumer on this machine: \
+`COMLINE_CACHE` when it's set, else `comline` in the platform's cache \
+directory (`~/.cache` on Linux, `~/Library/Caches` on macOS, `%LOCALAPPDATA%` \
+on Windows). A pinned commit is fetched once, whoever asks for it.
+
+Examples:
+  comline cache dir
+  comline cache clean")]
+    Cache {
+        #[command(subcommand)]
+        command: CacheCommand,
+    },
+
     /// Manage the package's dependencies
     #[command(long_about = "\
 Declare, resolve, pin, accept, list and remove the other Comline packages this \
@@ -672,11 +688,13 @@ setting commented out, so code lands in \
 Anywhere else: write a consumer's `comline.toml`, naming the package it \
 generates (`package = \"../api\"`), so `comline generation` here writes \
 that package's code into this directory. The package is `--package`'s \
-directory, or on a terminal is asked for: a directory on disk (git \
-repositories and registries are listed, and not available yet). It is \
-checked first: nothing is written for a directory with no `config.idp`. \
-The path is given from where the command runs and written from the file's \
-directory.
+directory, or the commit `--git` and `--commit` name of a repository holding \
+it at its root, or on a terminal is asked for (registries are listed, and \
+not available yet). With a terminal, `--git` without `--commit` asks for the \
+commit. The package is checked first: nothing is written for a directory with \
+no `config.idp`, or a commit that can't be fetched or has none at its root. \
+A commit is fetched into the shared cache (`comline cache dir`). A path is \
+given from where the command runs and written from the file's directory.
 
 Refused when a `comline.toml` already exists, and for `--package` in a \
 package's own directory.
@@ -684,11 +702,20 @@ package's own directory.
 Examples:
   comline config init
   comline config init --package ../api
-  comline config init --path client --package api")]
+  comline config init --path client --package api
+  comline config init --git https://github.com/acme/api --commit 4f2c9e1d…")]
     Init {
         /// The package the consumer's `comline.toml` generates: its directory
         #[arg(long, value_name = "DIR")]
         package: Option<PathBuf>,
+
+        /// The package the consumer's `comline.toml` generates: a git repository holding it at its root (with `--commit`)
+        #[arg(long, value_name = "URI", conflicts_with = "package")]
+        git: Option<String>,
+
+        /// The commit of `--git`'s repository, by its SHA
+        #[arg(long, value_name = "SHA", requires = "git")]
+        commit: Option<String>,
     },
 
     /// Show which `comline.toml` a run here reads and what it resolves to
@@ -752,8 +779,8 @@ pub enum DepsCommand {
     /// Add a dependency to `config.idp`, resolved and pinned
     #[command(long_about = "\
 Declare another Comline package as a dependency. It is resolved first, the way \
-`package check` resolves it (a git pin is fetched into `.comline/deps-cache/`, then \
-compiled), so an entry that wouldn't resolve is never written. Its entry then \
+`package check` resolves it (a git pin is fetched into the shared cache, \
+`comline cache dir`, then compiled), so an entry that wouldn't resolve is never written. Its entry then \
 goes into `config.idp`'s `dependencies` block, with `hash` pinned to the content \
 just compiled: if the dependency changes later, the build fails until the pin is \
 updated. The rest of `config.idp` is left as written.
@@ -831,8 +858,8 @@ Examples:
 
     /// Re-pin a dependency's `hash` to the content it has now
     #[command(long_about = "\
-Resolve the dependency the way `add` does (a git pin is fetched into \
-`.comline/deps-cache/`, then compiled) and write its `hash` as the content just \
+Resolve the dependency the way `add` does (a git pin is fetched into the \
+shared cache, then compiled) and write its `hash` as the content just \
 compiled. Use it when a dependency's content changed on purpose: the build \
 fails on the old pin until it's updated. A dependency that doesn't resolve is \
 never pinned, and an entry written without a hash (`add --no-hash`) gains one. \
@@ -907,6 +934,20 @@ Examples:
     },
 }
 
+/// `comline cache <subcommand>`.
+#[derive(Debug, clap::Subcommand)]
+pub enum CacheCommand {
+    /// Print where the cache is
+    Dir,
+
+    /// Remove every repository and checkout in the cache
+    #[command(long_about = "\
+Remove the repositories and checkouts in the cache (its `git/` directory). \
+They can all be fetched again, and are when a dependency is next resolved, \
+so this asks nothing. The directory `COMLINE_CACHE` names is left in place.")]
+    Clean,
+}
+
 /// `comline store <subcommand>`.
 #[derive(Debug, clap::Subcommand)]
 pub enum StoreCommand {
@@ -923,7 +964,7 @@ left beside it. Reads only.")]
 Migrate `.comline/` from the format it is stamped with to the one this comline \
 writes, a step at a time. The migrated store is written beside the old one, \
 verified, and swapped in; the old one is kept as `.comline.format-N.bak/` until \
-`comline store prune`, and `deps-cache/` moves with the new store. An \
+`comline store prune`. An \
 interrupted migration is finished by running this again. On a migrated store it \
 does nothing.
 
@@ -962,12 +1003,13 @@ hash, every reference resolves, and every version decodes. A damaged store says 
 which file, and what to do. Reads only. The exit code is 1 when the store fails.")]
     Verify,
 
-    /// Remove the backups a migration or a reset left
+    /// Remove the backups a migration or a reset left, and the old git checkouts
     #[command(long_about = "\
 Remove the `.comline.format-N.bak/` backups beside `.comline/`. A backup is \
 removed only when the store that replaced it passes `comline store verify`; \
 until you run this nothing removes one, however long it has been there. \
-This cannot be undone.
+This cannot be undone. Also removes `.comline/deps-cache/`, where git \
+dependencies were checked out before they moved to the shared cache.
 
 On a terminal you are shown which backups would go and asked to confirm; \
 without one, pass `--force`. With no backups it says so and asks nothing.")]
@@ -982,7 +1024,7 @@ without one, pass `--force`. With no backups it says so and asks nothing.")]
 Move `.comline/` to `.comline.format-N.bak/` and start a new store at the next \
 build. This is the way on for a store with no path to the current format (an \
 older one nothing migrates, one with no stamp). Nothing is deleted: the backup \
-keeps every version until `comline store prune`, and `deps-cache/` stays. A \
+keeps every version until `comline store prune`. A \
 store written by a newer comline is never reset.
 
 To delete the history for good, run `comline store prune` after this. \

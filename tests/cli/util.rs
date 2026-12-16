@@ -10,8 +10,18 @@ use assert_cmd::Command;
 /// Uses the `CARGO_BIN_EXE_comline` path Cargo exports for integration tests,
 /// which works regardless of a custom `CARGO_TARGET_DIR` (unlike the deprecated
 /// `Command::cargo_bin`).
+///
+/// Git dependencies go to [`test_cache`], never the user's own cache.
 pub fn comline_cmd() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_comline"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_comline"));
+    command.env("COMLINE_CACHE", test_cache());
+    command
+}
+
+/// The shared cache (`COMLINE_CACHE`) every `comline` run under test fetches
+/// git dependencies into, in Cargo's directory for test files.
+pub fn test_cache() -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("comline-cache")
 }
 
 /// Copy `tests/fixtures/simple_project` into a fresh temp dir.
@@ -129,4 +139,36 @@ pub fn uses_thing_from(project: &Path, dependency: &str) {
         format!("use {dependency}::models::Thing\n\nstruct Holder {{\n    thing: Thing\n}}\n"),
     )
     .unwrap();
+}
+
+/// Commit everything in `dir` as a new git repository: a `file://` URI for
+/// it, and the commit.
+pub fn commit_repository(dir: &Path) -> (String, String) {
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .args(["-c", "user.name=test", "-c", "user.email=test@example.test"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .expect("git runs");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    };
+    git(&["init", "--quiet"]);
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "initial"]);
+    let commit = git(&["rev-parse", "HEAD"]);
+    // `/`-separated, and `file:///C:/...` on Windows.
+    let slashed = dir.display().to_string().replace('\\', "/");
+    let uri = if slashed.starts_with('/') {
+        format!("file://{slashed}")
+    } else {
+        format!("file:///{slashed}")
+    };
+    (uri, commit)
 }

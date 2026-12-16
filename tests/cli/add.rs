@@ -6,6 +6,8 @@ use std::process::Command as Process;
 
 use predicates::prelude::*;
 
+use comline_core::package::config::dependency::git_checkout_dir;
+
 use crate::util::*;
 
 fn check(project: &Path) -> assert_cmd::assert::Assert {
@@ -236,11 +238,12 @@ fn adds_a_git_dependency_at_a_pinned_commit() {
         )),
         "{config}"
     );
-    assert_eq!(
-        fs::read_dir(project.join(".comline/deps-cache"))
-            .unwrap()
-            .count(),
-        1
+    assert!(git_checkout_dir(&test_cache(), &uri, &commit)
+        .join("config.idp")
+        .is_file());
+    assert!(
+        !project.join(".comline/deps-cache").exists(),
+        "nothing in the package"
     );
 
     uses_thing_from(&project, "net");

@@ -8,9 +8,7 @@
 
 use std::path::Path;
 
-use comline_core::package::config::dependency::{
-    DependencyConfig, DependencySource, DEPS_CACHE_DIR,
-};
+use comline_core::package::config::dependency::{DependencyConfig, DependencySource};
 use comline_core::package::config::edit::{with_acceptance, with_field};
 use comline_core::package::deps;
 use miette::{IntoDiagnostic, Result, WrapErr};
@@ -77,12 +75,10 @@ pub fn run(work_dir: &Path, name: &str, to: Option<Move>, accept_unverified: boo
         _ => "compiling",
     });
 
-    let cache_dir = work_dir.join(DEPS_CACHE_DIR);
     // Resolving without a hash warns that it's trusted, and suggests the very
     // pin this command writes: keep that out of a normal run.
-    let resolve = |dependency: &DependencyConfig| {
-        accept::quietly(|| deps::resolve(dependency, work_dir, &cache_dir))
-    };
+    let resolve =
+        |dependency: &DependencyConfig| accept::quietly(|| deps::resolve(dependency, work_dir));
 
     let mut resolved = resolve(&dependency);
     ui::finish_spinner(spinner);
