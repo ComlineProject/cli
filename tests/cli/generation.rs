@@ -2067,13 +2067,25 @@ fn a_variant_flag_links_that_variant_of_a_dependency() {
     .unwrap();
     comline_cmd()
         .current_dir(&shared)
-        .args(["generation", "--config", "comline.async.toml", "--target", "rust"])
+        .args([
+            "generation",
+            "--config",
+            "comline.async.toml",
+            "--target",
+            "rust",
+        ])
         .assert()
         .success();
 
     comline_cmd()
         .current_dir(&app)
-        .args(["generation", "--target", "rust", "--variant", "shared=async"])
+        .args([
+            "generation",
+            "--target",
+            "rust",
+            "--variant",
+            "shared=async",
+        ])
         .assert()
         .success();
     let cargo = fs::read_to_string(app.join("generated/rust/Cargo.toml")).unwrap();
