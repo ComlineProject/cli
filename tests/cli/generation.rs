@@ -2124,7 +2124,9 @@ fn a_dependency_is_linked_as_the_file_named_for_it_configures_it() {
         ])
         .assert()
         .failure()
-        .stderr(predicate::str::contains("a configuration is named for `nope`"));
+        .stderr(predicate::str::contains(
+            "a configuration is named for `nope`",
+        ));
     comline_cmd()
         .current_dir(&app)
         .args(["generation", "--dependency-config", "shared"])
