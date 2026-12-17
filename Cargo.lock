@@ -546,7 +546,7 @@ dependencies = [
 [[package]]
 name = "comline-codegen-rust"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/comline-rust?rev=4e0865cf8819c9a92862d7e1c4a69348a77ed8eb#4e0865cf8819c9a92862d7e1c4a69348a77ed8eb"
+source = "git+https://github.com/ComlineProject/comline-rust?rev=be8d5552a9ebef4c1482d70bb69ba9cc31a9cde1#be8d5552a9ebef4c1482d70bb69ba9cc31a9cde1"
 dependencies = [
  "comline-codegen",
  "comline-core",
