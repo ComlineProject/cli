@@ -66,11 +66,11 @@ comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev =
 # Generating a package on disk: its history, the versions a target selects,
 # and the dependencies it links. Same generation rev as `comline-codegen`.
 comline-codegen-pipeline = { git = "https://github.com/ComlineProject/generation", rev = "8ef1df766dcc3cf9bc9b1b0ddadd7dad9c31f5e1" }
-comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "be8d5552a9ebef4c1482d70bb69ba9cc31a9cde1", optional = true }
+comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "715c4b40df14be136cbb13ca4442d5e90c27f57d", optional = true }
 comline-codegen-typescript = { git = "https://github.com/ComlineProject/comline-typescript", rev = "9fd1bb9d785aaa0541ed25f28b8452ad1757f0ac", optional = true }
 # `comline conformance`: the conformance runner (corpus loading, judging,
 # profile proofs) and its case format, a public spec. Pinned by git rev.
-comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "6a1273b7646c942f358cad992332b7e12a6d69fc" }
+comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "35c8579f7159af4e463105c61b8d484d633309eb" }
 # `comline doc open` / `--open`: the system's default handler for a file (a
 # browser for HTML). Exact pin; no default features (`reveal` pulls in D-Bus).
 opener = { version = "=0.9.0", default-features = false }
