@@ -508,7 +508,7 @@ dependencies = [
 [[package]]
 name = "comline-catalog"
 version = "0.11.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=6a1273b7646c942f358cad992332b7e12a6d69fc#6a1273b7646c942f358cad992332b7e12a6d69fc"
+source = "git+https://github.com/ComlineProject/runtime?rev=35c8579f7159af4e463105c61b8d484d633309eb#35c8579f7159af4e463105c61b8d484d633309eb"
 
 [[package]]
 name = "comline-catalog"
@@ -546,7 +546,7 @@ dependencies = [
 [[package]]
 name = "comline-codegen-rust"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/comline-rust?rev=be8d5552a9ebef4c1482d70bb69ba9cc31a9cde1#be8d5552a9ebef4c1482d70bb69ba9cc31a9cde1"
+source = "git+https://github.com/ComlineProject/comline-rust?rev=715c4b40df14be136cbb13ca4442d5e90c27f57d#715c4b40df14be136cbb13ca4442d5e90c27f57d"
 dependencies = [
  "comline-codegen",
  "comline-core",
@@ -647,7 +647,7 @@ dependencies = [
 [[package]]
 name = "comline-runtime"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=6a1273b7646c942f358cad992332b7e12a6d69fc#6a1273b7646c942f358cad992332b7e12a6d69fc"
+source = "git+https://github.com/ComlineProject/runtime?rev=35c8579f7159af4e463105c61b8d484d633309eb#35c8579f7159af4e463105c61b8d484d633309eb"
 dependencies = [
  "bytemuck",
  "rmp",
@@ -659,9 +659,9 @@ dependencies = [
 [[package]]
 name = "comline-runtime-conformance"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=6a1273b7646c942f358cad992332b7e12a6d69fc#6a1273b7646c942f358cad992332b7e12a6d69fc"
+source = "git+https://github.com/ComlineProject/runtime?rev=35c8579f7159af4e463105c61b8d484d633309eb#35c8579f7159af4e463105c61b8d484d633309eb"
 dependencies = [
- "comline-catalog 0.11.0 (git+https://github.com/ComlineProject/runtime?rev=6a1273b7646c942f358cad992332b7e12a6d69fc)",
+ "comline-catalog 0.11.0 (git+https://github.com/ComlineProject/runtime?rev=35c8579f7159af4e463105c61b8d484d633309eb)",
  "comline-runtime",
  "serde",
  "serde_json",
