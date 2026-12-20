@@ -508,7 +508,7 @@ dependencies = [
 [[package]]
 name = "comline-catalog"
 version = "0.11.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=35c8579f7159af4e463105c61b8d484d633309eb#35c8579f7159af4e463105c61b8d484d633309eb"
+source = "git+https://github.com/ComlineProject/runtime?rev=3f3e468e545fb49baced7014c2a044e5b03b4274#3f3e468e545fb49baced7014c2a044e5b03b4274"
 
 [[package]]
 name = "comline-catalog"
@@ -647,7 +647,7 @@ dependencies = [
 [[package]]
 name = "comline-runtime"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=35c8579f7159af4e463105c61b8d484d633309eb#35c8579f7159af4e463105c61b8d484d633309eb"
+source = "git+https://github.com/ComlineProject/runtime?rev=3f3e468e545fb49baced7014c2a044e5b03b4274#3f3e468e545fb49baced7014c2a044e5b03b4274"
 dependencies = [
  "bytemuck",
  "rmp",
@@ -659,10 +659,11 @@ dependencies = [
 [[package]]
 name = "comline-runtime-conformance"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=35c8579f7159af4e463105c61b8d484d633309eb#35c8579f7159af4e463105c61b8d484d633309eb"
+source = "git+https://github.com/ComlineProject/runtime?rev=3f3e468e545fb49baced7014c2a044e5b03b4274#3f3e468e545fb49baced7014c2a044e5b03b4274"
 dependencies = [
- "comline-catalog 0.11.0 (git+https://github.com/ComlineProject/runtime?rev=35c8579f7159af4e463105c61b8d484d633309eb)",
+ "comline-catalog 0.11.0 (git+https://github.com/ComlineProject/runtime?rev=3f3e468e545fb49baced7014c2a044e5b03b4274)",
  "comline-runtime",
+ "langsframew-runner",
  "serde",
  "serde_json",
 ]
@@ -1603,6 +1604,14 @@ checksum = "07293a4e297ac234359b510362495713f75ea345d5307140414f20c69ffeb087"
 dependencies = [
  "bitflags 2.13.1",
  "libc",
+]
+
+[[package]]
+name = "langsframew-runner"
+version = "0.5.1"
+source = "git+https://github.com/Kinflou/langsframew?tag=v0.5.1#08d509abedb212e1199a100a9a5a1a5ca7b986f1"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
