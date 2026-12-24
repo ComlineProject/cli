@@ -1,0 +1,32 @@
+{
+  "artifacts": {
+    "cli": {
+      "targets": {
+        "aarch64-linux": {
+          "bytes": 35615088,
+          "gzip_bytes": 11780776
+        },
+        "aarch64-macos": {
+          "bytes": 32312368,
+          "gzip_bytes": 10445910
+        },
+        "x86_64-linux": {
+          "bytes": 40976448,
+          "gzip_bytes": 12986120
+        },
+        "x86_64-macos": {
+          "bytes": 36884368,
+          "gzip_bytes": 11592355
+        },
+        "x86_64-windows": {
+          "bytes": 32757248,
+          "gzip_bytes": 10887919
+        }
+      }
+    }
+  },
+  "commit": "53b784abf701fdd4d89585e9d76f583eaf3e2c1f",
+  "format": 1,
+  "run": "https://github.com/ComlineProject/cli/actions/runs/51611521399",
+  "toolchain": "rustc 1.99.1"
+}
