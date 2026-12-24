@@ -104,10 +104,17 @@ jobs:
         with:
           output: reports/cli.compile.json
           args: --workspace --release
+      # The same without the WebAssembly generators, which is what wasmtime
+      # costs. In this job, not one of its own: hosted machines differ by more
+      # than that, so the two are only comparable from the same one.
+      - uses: Kinflou/langsframew/.github/actions/report-rust-compile@2637d7d2365be4631e1484ae30772f10634b81e9 # v0.7.0
+        with:
+          output: reports/cli-no-wasm.compile.json
+          args: --workspace --release --no-default-features --features gen-rust,gen-typescript
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: report-compile
-          path: reports/cli.compile.json
+          path: reports/*.compile.json
           if-no-files-found: error
 
   publish:
@@ -133,5 +140,5 @@ jobs:
           merge-multiple: true
       - uses: Kinflou/langsframew/.github/actions/publish-report@2637d7d2365be4631e1484ae30772f10634b81e9 # v0.7.0
         with:
-          reports: reports/cli.size.json reports/cli.coverage.json reports/cli.compile.json
+          reports: reports/cli.size.json reports/cli.coverage.json reports/cli.compile.json reports/cli-no-wasm.compile.json
           readme: .github/reports-branch.md

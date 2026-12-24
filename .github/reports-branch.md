@@ -8,6 +8,8 @@ latest reports of `main`, which the Observatory reads:
 - `cli-targets.size.json`: the same of the binary each release target ships.
 - `cli.coverage.json`: line and function coverage per crate.
 - `cli.compile.json`: a clean release build's seconds per crate.
+- `cli-no-wasm.compile.json`: the same without the `gen-wasm` feature, built
+  right after it on the same machine.
 
 `cli-targets.size.json` comes from `.github/workflows/release.yml`, once a week;
 the others from `.github/workflows/reports.yml` on every push to `main`. The
