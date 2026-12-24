@@ -91,10 +91,12 @@ jobs:
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
             container: ghcr.io/comlineproject/ci-tools@sha256:b9301f9caf3e47f0b839de85efda178f698a55daf7fc387b463adeec93ecd433
+          # Both on Intel Macs, which cross-compile the arm64 one: GitHub often has
+          # no Apple silicon machine to give, and the job is then cancelled.
           - target: aarch64-apple-darwin
-            os: macos-15
+            os: macos-15-intel
           - target: x86_64-apple-darwin
-            os: macos-15
+            os: macos-15-intel
           - target: x86_64-pc-windows-msvc
             os: windows-2025
             windows: true
