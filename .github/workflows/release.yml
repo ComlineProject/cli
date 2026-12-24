@@ -9,10 +9,16 @@ name: Release
 # A pull request that touches this file or the dependency graph, and a manual
 # run, do the build and packaging only (archives become workflow artifacts) and
 # smoke-test the linux x86_64 one. Neither creates a release.
+#
+# Once a week the same builds of `main` are measured: the size of every
+# target's binary goes to the `reports` branch, for the Observatory. A manual
+# run on `main` publishes them too; a pull request only measures.
 
 on:
   push:
     tags: ["v*"]
+  schedule:
+    - cron: "41 5 * * 1"
   pull_request:
     branches: ["main"]
     paths:
@@ -241,6 +247,78 @@ jobs:
       - name: Run where there is no glibc
         run: |
           docker run --rm -v "$PWD:/w:ro" "$NO_GLIBC" /w/comline-"$TARGET"/comline --version
+
+  # The binaries in the packaged archives, so what is measured is what a release
+  # would ship. All five or none: a report without one of them would read as
+  # that target being gone.
+  sizes:
+    name: Sizes
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: comline-*
+          merge-multiple: true
+          path: dist
+      - name: Extract
+        id: extract
+        run: |
+          mkdir bins
+          for archive in dist/*.tar.gz; do tar -xzf "$archive" -C bins; done
+          for archive in dist/*.zip; do unzip -q "$archive" -d bins; done
+          ls -l bins/*
+          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          echo "toolchain=rustc $channel" >> "$GITHUB_OUTPUT"
+      - uses: Kinflou/langsframew/.github/actions/report-size@a378d97f3d426ce2e21114a8fca417eaa1e3c511 # v0.15.0
+        with:
+          output: reports/cli-targets.size.json
+          toolchain: ${{ steps.extract.outputs.toolchain }}
+          artifacts: |
+            cli@x86_64-linux=bins/comline-x86_64-unknown-linux-musl/comline
+            cli@aarch64-linux=bins/comline-aarch64-unknown-linux-musl/comline
+            cli@x86_64-macos=bins/comline-x86_64-apple-darwin/comline
+            cli@aarch64-macos=bins/comline-aarch64-apple-darwin/comline
+            cli@x86_64-windows=bins/comline-x86_64-pc-windows-msvc/comline.exe
+      - run: cat reports/cli-targets.size.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-size
+          path: reports/cli-targets.size.json
+          if-no-files-found: error
+
+  publish-sizes:
+    name: Publish sizes
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: sizes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      # The one checkout that keeps its credentials: publish-report pushes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: report-size
+          path: reports
+      - uses: Kinflou/langsframew/.github/actions/publish-report@a378d97f3d426ce2e21114a8fca417eaa1e3c511 # v0.15.0
+        with:
+          reports: reports/cli-targets.size.json
+          readme: .github/reports-branch.md
 
   attest:
     name: Attest
