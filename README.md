@@ -8,6 +8,6 @@ latest reports of `main`, which the Observatory reads:
 - `cli.compile.json`: a clean release build's seconds per crate.
 
 All three come from `.github/workflows/reports.yml` on every push to `main`;
-the formats are the Observatory's `DATA.md` (`size`, `coverage`, `compile`).
-Each report names the `main` commit it measured. Every publish is one commit
-here, so `git log -- cli.size.json` is the series.
+the formats are in langsframew's `docs/reference/DATA.md` (`size`, `coverage`,
+`compile`). Each report names the `main` commit it measured. Every publish is
+one commit here, so `git log -- cli.size.json` is the series.
