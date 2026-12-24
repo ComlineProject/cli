@@ -7,12 +7,12 @@
 //! were on), not any particular package — ignores `--path` entirely, same as
 //! `completions`.
 
-use std::collections::BTreeMap;
 use std::io::Write as _;
 
 use comline_codegen::features::{self, Column, Feature};
 use comline_codegen::versions::Versions;
 use miette::{IntoDiagnostic, Result};
+use serde_json::{json, Map, Value};
 
 use crate::commands::generation::generator_registry;
 
@@ -33,7 +33,7 @@ pub fn run(with_features: bool, json: bool) -> Result<()> {
                 })
             })
             .collect();
-        let report = features::json(&columns, &BTreeMap::new());
+        let report = report(&columns);
         writeln!(
             out,
             "{}",
@@ -73,6 +73,55 @@ pub fn run(with_features: bool, json: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// What `--features --json` prints: `{ "features": [...], "generators": [...] }`,
+/// each generator's `support` keyed by feature id. Not the claims report
+/// `features::claims` makes for the Observatory, which has neither the
+/// features' titles nor the version one is supported from. `proven_by` is
+/// empty: the fixtures that prove a feature are in the generators' own reports.
+fn report(columns: &[Column]) -> Value {
+    let features: Vec<Value> = Feature::ALL
+        .iter()
+        .map(|f| json!({ "id": f.id(), "title": f.title(), "description": f.description() }))
+        .collect();
+    let generators: Vec<Value> = columns
+        .iter()
+        .map(|c| {
+            let support: Map<String, Value> = Feature::ALL
+                .iter()
+                .map(|&feature| {
+                    let s = features::support_for(c.support, feature);
+                    let since = s
+                        .since
+                        .map(|since| json!({ "version": since.version, "why": since.why }));
+                    (
+                        feature.id().to_string(),
+                        json!({
+                            "state": s.state.id(),
+                            "note": s.note,
+                            "tracking": s.tracking,
+                            "since": since,
+                            "proven_by": [],
+                        }),
+                    )
+                })
+                .collect();
+            json!({
+                "name": c.generator,
+                // The floor: what a target declaring the oldest version gets.
+                "version": c.versions.floor,
+                "versions": {
+                    "floor": c.versions.floor,
+                    "changes": c.versions.changes,
+                    "verified_up_to": c.versions.verified_up_to,
+                    "forward_compatible": c.versions.forward_compatible,
+                },
+                "support": support,
+            })
+        })
+        .collect();
+    json!({ "features": features, "generators": generators })
 }
 
 /// The versions a generator handles, as a reader wants them: from its floor
