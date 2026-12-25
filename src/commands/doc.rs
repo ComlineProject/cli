@@ -799,7 +799,7 @@ fn frozen(work_dir: &Path, hash: Hash, commit: &Commit) -> Result<(Version, Froz
         &dependencies,
         headers.clone(),
     );
-    let schemas = doc::own_frozen_schemas(&name, &all_schemas, &dependencies);
+    let schemas = doc::own_frozen_schemas(&all_schemas, &dependencies);
 
     let mut notes = vec![];
     if !root.entries.iter().any(|e| e.name == doc::DOCS_ENTRY) {

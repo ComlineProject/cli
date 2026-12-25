@@ -85,9 +85,8 @@ pub fn run(work_dir: &Path, name: &str, dry_run: bool) -> Result<()> {
 }
 
 /// Every statement in the package's own schemas that imports from `name`
-/// (`use name::…`, with a glob, a list or an alias; the older `import name::…`
-/// too), in file order. A schema that doesn't parse can't be told, so it's an
-/// error rather than a guess.
+/// (`use name::…`, with a glob, a list or an alias), in file order. A schema
+/// that doesn't parse can't be told, so it's an error rather than a guess.
 pub fn uses_of(work_dir: &Path, name: &str) -> Result<Vec<Use>> {
     let mut files = Vec::new();
     schema_files(&work_dir.join(SCHEMAS_DIR), &mut files)?;
@@ -107,18 +106,17 @@ pub fn uses_of(work_dir: &Path, name: &str) -> Result<Vec<Use>> {
             )
         })?;
         for declaration in &document.0 {
-            let path = match &declaration.value {
-                Declaration::Use(u) => match &u.path {
-                    UsePath::Absolute(path) => path.as_str(),
-                    UsePath::Glob(glob) => glob.path.as_str(),
-                    UsePath::Multi(multi) => multi.path.as_str(),
-                    // `self`, `parent` and `package` name this package.
-                    UsePath::Relative(_) | UsePath::RelativeGlob(_) | UsePath::RelativeMulti(_) => {
-                        continue
-                    }
-                },
-                Declaration::Import(import) => import.path.as_str(),
-                _ => continue,
+            let Declaration::Use(u) = &declaration.value else {
+                continue;
+            };
+            let path = match &u.path {
+                UsePath::Absolute(path) => path.as_str(),
+                UsePath::Glob(glob) => glob.path.as_str(),
+                UsePath::Multi(multi) => multi.path.as_str(),
+                // `self`, `parent` and `package` name this package.
+                UsePath::Relative(_) | UsePath::RelativeGlob(_) | UsePath::RelativeMulti(_) => {
+                    continue
+                }
             };
             if path.split("::").next() != Some(name) {
                 continue;
