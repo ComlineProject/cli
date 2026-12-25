@@ -12,7 +12,7 @@ publish = false
 [dependencies]
 # The same revs the CLI pins, so the real generator's output is comparable
 # byte for byte with the CLI's built-in one.
-comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "89ec37037a678ea03a2af3291e951056aaf14d7d" }
-comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "89ec37037a678ea03a2af3291e951056aaf14d7d" }
-comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "89ec37037a678ea03a2af3291e951056aaf14d7d" }
-comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "43062944f0e4aba2ab8d417d8d65f8cf17772668" }
+comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "c5ceb82ed10d0f7b8ab7502eb9aee49030c01181" }
+comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "c5ceb82ed10d0f7b8ab7502eb9aee49030c01181" }
+comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "c5ceb82ed10d0f7b8ab7502eb9aee49030c01181" }
+comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "87e975ab16e1e762240224acb116ded92784dd8e" }
