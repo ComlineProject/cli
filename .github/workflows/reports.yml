@@ -104,7 +104,7 @@ jobs:
         with:
           output: reports/cli.compile.json
           args: --workspace --release
-      # The same without the WebAssembly generators, which is what wasmtime
+      # The same without the WebAssembly generators, which is what wasmi
       # costs. In this job, not one of its own: hosted machines differ by more
       # than that, so the two are only comparable from the same one.
       - uses: Kinflou/langsframew/.github/actions/report-rust-compile@2637d7d2365be4631e1484ae30772f10634b81e9 # v0.7.0

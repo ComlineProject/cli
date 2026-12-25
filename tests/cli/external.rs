@@ -230,6 +230,24 @@ fn a_generator_that_never_finishes_is_stopped() {
 }
 
 #[test]
+fn a_generator_that_only_waits_is_stopped() {
+    both(|kind| {
+        refused(
+            kind,
+            "sleep",
+            "timeout = 2\n",
+            "didn't finish within 2s and was stopped",
+        );
+    });
+}
+
+#[cfg(feature = "gen-wasm")]
+#[test]
+fn a_wasm_generators_memory_is_limited() {
+    refused(Kind::Wasm, "memory", "", "couldn't get the memory");
+}
+
+#[test]
 fn a_protocol_mismatch_names_both_sides() {
     both(|kind| {
         refused(

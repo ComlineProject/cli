@@ -9,7 +9,7 @@
 //! (`comline_codegen_pipeline::generate`), so the protocol is exercised on
 //! every run.
 //!
-//! A generator is untrusted code. A `.wasm` runs under wasmtime with no
+//! A generator is untrusted code. A `.wasm` runs in wasmi with no
 //! preopened directories, no environment, no network and no arguments beyond
 //! `argv[0]`, with its memory limited ([`WASM_MEMORY`]). A native executable
 //! runs as its own process with a cleared environment - it can do anything
@@ -62,8 +62,8 @@ enum Runner {
 }
 
 impl External {
-    /// The generator at `path` (already absolute). A `.wasm` is compiled
-    /// here, once, for every call after.
+    /// The generator at `path` (already absolute). A `.wasm` is read and
+    /// validated here, once, for every call after.
     pub fn open(path: &Path, timeout: Duration) -> Result<Self> {
         let name = path
             .file_name()
@@ -375,159 +375,4 @@ pub(crate) mod native {
 }
 
 #[cfg(feature = "gen-wasm")]
-mod wasm {
-    use super::*;
-    use std::pin::Pin;
-    use std::task::{Context, Poll};
-
-    use wasmtime::{Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap};
-    use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
-    use wasmtime_wasi::p1::{self, WasiP1Ctx};
-    use wasmtime_wasi::p2::pipe::MemoryInputPipe;
-    use wasmtime_wasi::{I32Exit, WasiCtxBuilder};
-
-    /// A compiled module, run once per call.
-    pub struct Compiled {
-        engine: Engine,
-        module: Module,
-    }
-
-    struct State {
-        wasi: WasiP1Ctx,
-        limits: StoreLimits,
-    }
-
-    impl Compiled {
-        pub fn new(path: &Path) -> std::result::Result<Self, String> {
-            let mut config = Config::new();
-            // The wall-time limit: the epoch is bumped once the time is up,
-            // which traps the guest at its next loop header or call.
-            config.epoch_interruption(true);
-            let engine =
-                Engine::new(&config).map_err(|e| format!("couldn't set up wasmtime: {e:#}"))?;
-            let module = Module::from_file(&engine, path)
-                .map_err(|e| format!("isn't a WebAssembly module wasmtime can run: {e:#}"))?;
-            Ok(Compiled { engine, module })
-        }
-
-        /// Runs the module's `_start` with `input` on stdin, and returns its
-        /// stdout once it exits successfully.
-        pub fn run(
-            &self,
-            name: &str,
-            input: &[u8],
-            timeout: Duration,
-        ) -> std::result::Result<Vec<u8>, String> {
-            let stdout = Capped::new(STDOUT_CAP);
-            let stderr = Capped::new(STDERR_CAP);
-            // Nothing beyond stdio: no preopened directories, no
-            // environment, no arguments past `argv[0]`, no sockets.
-            let wasi = WasiCtxBuilder::new()
-                .stdin(MemoryInputPipe::new(input.to_vec()))
-                .stdout(Stream {
-                    into: stdout.clone(),
-                    fail_past_cap: true,
-                })
-                .stderr(Stream {
-                    into: stderr.clone(),
-                    fail_past_cap: false,
-                })
-                .arg(name)
-                .allow_tcp(false)
-                .allow_udp(false)
-                .allow_ip_name_lookup(false)
-                .build_p1();
-            let limits = StoreLimitsBuilder::new()
-                .memory_size(WASM_MEMORY)
-                .instances(1)
-                .build();
-            let mut store = Store::new(&self.engine, State { wasi, limits });
-            store.limiter(|s| &mut s.limits);
-            store.set_epoch_deadline(1);
-
-            let mut linker: Linker<State> = Linker::new(&self.engine);
-            p1::add_to_linker_sync(&mut linker, |s| &mut s.wasi).map_err(|e| format!("{e:#}"))?;
-            let module = self.module.clone();
-
-            // The guest runs on its own thread, so a host call that blocks
-            // (a WASI sleep) can't hold the timeout up either.
-            let (done, finished) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let result = linker
-                    .instantiate(&mut store, &module)
-                    .and_then(|instance| instance.get_typed_func::<(), ()>(&mut store, "_start"))
-                    .and_then(|start| start.call(&mut store, ()));
-                let _ = done.send(result);
-            });
-            let result = match finished.recv_timeout(timeout) {
-                Ok(result) => result,
-                Err(_) => {
-                    self.engine.increment_epoch();
-                    show_stderr(name, &stderr.take(), stderr.over());
-                    return Err(timed_out(timeout));
-                }
-            };
-            show_stderr(name, &stderr.take(), stderr.over());
-            if stdout.over() {
-                return Err(too_much_output());
-            }
-            match result {
-                Ok(()) => Ok(stdout.take()),
-                Err(e) => match e.downcast_ref::<I32Exit>() {
-                    Some(I32Exit(0)) => Ok(stdout.take()),
-                    Some(I32Exit(code)) => {
-                        Err(format!("exited with code {code}; nothing was written"))
-                    }
-                    None if e.downcast_ref::<Trap>() == Some(&Trap::Interrupt) => {
-                        Err(timed_out(timeout))
-                    }
-                    None => Err(format!("failed: {e:#}; nothing was written")),
-                },
-            }
-        }
-    }
-
-    /// stdout or stderr, into a [`Capped`] buffer. Past the cap, stdout
-    /// fails the write (the generator can't finish a response that won't be
-    /// read), and stderr drops it.
-    struct Stream {
-        into: Capped,
-        fail_past_cap: bool,
-    }
-
-    impl IsTerminal for Stream {
-        fn is_terminal(&self) -> bool {
-            false
-        }
-    }
-
-    impl StdoutStream for Stream {
-        fn async_stream(&self) -> Box<dyn tokio::io::AsyncWrite + Send + Sync> {
-            Box::new(Stream {
-                into: self.into.clone(),
-                fail_past_cap: self.fail_past_cap,
-            })
-        }
-    }
-
-    impl tokio::io::AsyncWrite for Stream {
-        fn poll_write(
-            self: Pin<&mut Self>,
-            _: &mut Context<'_>,
-            buf: &[u8],
-        ) -> Poll<std::io::Result<usize>> {
-            if !self.into.push(buf) && self.fail_past_cap {
-                return Poll::Ready(Err(std::io::Error::other("output limit reached")));
-            }
-            Poll::Ready(Ok(buf.len()))
-        }
-
-        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-            Poll::Ready(Ok(()))
-        }
-
-        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-            Poll::Ready(Ok(()))
-        }
-    }
-}
+mod wasm;

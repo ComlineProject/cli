@@ -96,6 +96,17 @@ fn generate(mode: &str) -> Response {
             #[allow(clippy::empty_loop)]
             loop {}
         }
+        // Waits in the host instead of running.
+        "sleep" => loop {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+        },
+        // More than a `.wasm` may have.
+        "memory" => match Vec::<u8>::new().try_reserve_exact(1536 * 1024 * 1024) {
+            Ok(()) => files(&["api.rs"]),
+            Err(e) => Response::Error {
+                message: format!("couldn't get the memory: {e}"),
+            },
+        },
         "readfs" => match std::fs::read_to_string("comline.toml")
             .or_else(|_| std::fs::read_to_string("/etc/hostname"))
         {
