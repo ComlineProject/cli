@@ -74,13 +74,13 @@ comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime
 # `comline doc open` / `--open`: the system's default handler for a file (a
 # browser for HTML). Exact pin; no default features (`reveal` pulls in D-Bus).
 opener = { version = "=0.9.0", default-features = false }
-# Runs a `generator = "<path>.wasm"` target (see src/external.rs): no
-# preopened directories, no environment, no network. Exact pins, bumped
-# together.
-wasmtime = { version = "=49.0.4", optional = true, default-features = false, features = ["cranelift", "runtime", "std"] }
-wasmtime-wasi = { version = "=49.0.4", optional = true, default-features = false, features = ["p1"] }
-# Only for the `AsyncWrite` trait wasmtime-wasi's stdio streams implement.
-tokio = { version = "1", default-features = false, optional = true }
+# Runs a `generator = "<path>.wasm"` target (see src/external/wasm.rs) in an
+# interpreter, with no directories, no environment and no network. Exact pin.
+# `auto-dispatch` keeps a build without optimizations from overflowing its
+# stack. No `simd`: it adds 1.7 MB and slows every generator down.
+wasmi = { version = "=2.0.6", optional = true, default-features = false, features = ["std", "validate", "auto-dispatch"] }
+# The random numbers such a generator asks for.
+getrandom = { version = "0.4", optional = true }
 
 [features]
 # Which language generators are compiled in. Drop one to shed its whole
@@ -89,9 +89,9 @@ tokio = { version = "1", default-features = false, optional = true }
 default = ["gen-rust", "gen-typescript", "gen-wasm"]
 gen-rust = ["dep:comline-codegen-rust"]
 gen-typescript = ["dep:comline-codegen-typescript"]
-# Running `.wasm` generators under wasmtime. Without it, a `generator` path
+# Running `.wasm` generators in wasmi. Without it, a `generator` path
 # to a `.wasm` is an error naming the feature; native executables still run.
-gen-wasm = ["dep:wasmtime", "dep:wasmtime-wasi", "dep:tokio"]
+gen-wasm = ["dep:wasmi", "dep:getrandom"]
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -112,6 +112,15 @@ expectrl = "0.9"
 assert_cmd = "2.0"
 predicates = "3.1"
 tempfile = "3.10"
+
+# An interpreter without optimizations is too slow for the tests that run
+# `.wasm` generators.
+[profile.dev.package]
+wasmi.opt-level = 3
+wasmi_collections.opt-level = 3
+wasmi_core.opt-level = 3
+wasmi_ir.opt-level = 3
+wasmparser.opt-level = 3
 
 # What `cargo install` builds: no symbol table, a quarter of the binary. A panic
 # still says its file and line.

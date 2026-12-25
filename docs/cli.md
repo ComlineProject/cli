@@ -731,9 +731,11 @@ doesn't offer the target's language at its version. `language` picks among the
 languages it offers and must still be one `config.idp` declares; `lang_version`
 applies as for a built-in.
 
-- A **`.wasm`** runs under wasmtime (cargo feature `gen-wasm`, on by default),
-  sandboxed: no preopened directories, no environment variables, no network,
-  no arguments beyond `argv[0]`, and at most 1 GiB of memory.
+- A **`.wasm`** runs in wasmi, an interpreter (cargo feature `gen-wasm`, on by
+  default), sandboxed: no directories, no environment variables, no network,
+  no arguments beyond `argv[0]`, and at most 1 GiB of memory. Build it for WASI
+  preview 1 (`wasm32-wasip1` in Rust) and without SIMD instructions, which
+  wasmi refuses here.
 - **Anything else** runs as a native process with an empty environment. It isn't
   sandboxed: run only executables you trust.
 - Either is stopped after `timeout` seconds, and refused if it writes more than
@@ -931,8 +933,8 @@ changelog_from = "0.1.0"                 # with --version only
   `releases_only` keeps releases alone (no dev builds and no unreleased
   state). They combine, applied in that reverse order: `releases_only`, then
   `since`, then `last`.
-- `renderer` is run exactly like an external `generator`: a `.wasm` under
-  wasmtime with no filesystem, environment or network, a native executable with
+- `renderer` is run exactly like an external `generator`: a `.wasm` in
+  wasmi with no filesystem, environment or network, a native executable with
   an empty environment, the same limits and path checks. It must list the
   format in its `Describe` answer's `renderers`. One that doesn't render a
   site index (`sites` in its `Describe` answer) still renders every version's

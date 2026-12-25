@@ -97,7 +97,7 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 Cargo features: `gen-rust` and `gen-typescript` compile in the built-in
-generators, and `gen-wasm` runs external `.wasm` generators under wasmtime
+generators, and `gen-wasm` runs external `.wasm` generators in wasmi
 (`generator = "<path>"` on a `[[generate.target]]`, see [docs/cli.md](docs/cli.md)).
 All three are on by default.
 
