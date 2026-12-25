@@ -39,6 +39,7 @@ fn describe(mode: &str) -> Response {
         languages: vec![LanguageInfo {
             id: "rust".into(),
             ext: "rs".into(),
+            version: "0.0.0".into(),
             versions: VersionsInfo {
                 floor: if mode == "future" { "9.0.0" } else { "1.0.0" }.into(),
                 changes: vec![],
