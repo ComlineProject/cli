@@ -112,3 +112,15 @@ expectrl = "0.9"
 assert_cmd = "2.0"
 predicates = "3.1"
 tempfile = "3.10"
+
+# What `cargo install` builds: no symbol table, a quarter of the binary. A panic
+# still says its file and line.
+[profile.release]
+strip = true
+
+# What `release.yml` builds: the same code with line tables, which its packaging
+# step splits into `comline-<target>-symbols` and strips from the binary.
+[profile.dist]
+inherits = "release"
+debug = "line-tables-only"
+strip = "none"

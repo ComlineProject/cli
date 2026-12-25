@@ -6,6 +6,11 @@ name: Release
 # `[package.metadata.binstall]` table in Cargo.toml points `cargo binstall` at;
 # change one and the other together.
 #
+# Each target gets two archives: `comline-<target>`, whose binary is stripped,
+# and `comline-<target>-symbols`, its debug symbols. A build whose symbols are
+# missing or belong to another binary fails. Every archive has its checksum
+# beside it (`<archive>.sha256`) and one per file inside (`SHA256SUMS`).
+#
 # A pull request that touches this file or the dependency graph, and a manual
 # run, do the build and packaging only (archives become workflow artifacts) and
 # smoke-test the linux x86_64 one. Neither creates a release.
@@ -151,6 +156,13 @@ jobs:
         run: |
           echo "CC_${TARGET//-/_}=musl-gcc" >> "$GITHUB_ENV"
           command -v musl-gcc
+      # The id a debugger matches the binary and its symbols by. Not every
+      # linker setup writes one by default.
+      - name: Give the binary a build id
+        if: ${{ matrix.container }}
+        run: |
+          target="${TARGET//-/_}"
+          echo "CARGO_TARGET_${target^^}_RUSTFLAGS=-C link-arg=-Wl,--build-id=sha1" >> "$GITHUB_ENV"
       # Release builds don't read or write the cache: a tag build must not
       # ship what an earlier run left behind.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -158,7 +170,49 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - name: Build
-        run: cargo build --locked --release --target "$TARGET"
+        run: cargo build --locked --profile dist --target "$TARGET"
+      # Each platform's own format: a `.debug` file on Linux, which a backtrace
+      # and gdb find beside the binary, a `.dSYM` bundle on macOS, and the `.pdb`
+      # the linker wrote on Windows.
+      - name: Split the debug symbols
+        run: |
+          built="target/$TARGET/dist"
+          symbols="stage/comline-$TARGET-symbols"
+          mkdir -p "$symbols"
+          same_id() {
+            if [ -z "$1" ] || [ "$1" != "$2" ]; then
+              echo "::error::the symbols don't belong to the binary (ids '$1' and '$2')"
+              exit 1
+            fi
+          }
+          case "$TARGET" in
+            *-linux-*)
+              objcopy --only-keep-debug "$built/comline" "$symbols/comline.debug"
+              objcopy --strip-all --add-gnu-debuglink="$symbols/comline.debug" "$built/comline"
+              build_id() { readelf -n "$1" 2>/dev/null | sed -n 's/.*Build ID: //p'; }
+              same_id "$(build_id "$built/comline")" "$(build_id "$symbols/comline.debug")"
+              # Not `grep -q`: it stops reading early, which fails the pipe.
+              readelf -SW "$symbols/comline.debug" | grep '\.debug_line' > /dev/null
+              ;;
+            *-apple-*)
+              dsymutil "$built/comline" -o "$symbols/comline.dSYM"
+              strip "$built/comline"
+              # arm64 macOS refuses to run a binary whose signature is broken.
+              if [ "$TARGET" = "aarch64-apple-darwin" ]; then codesign --verify "$built/comline"; fi
+              uuid() { dwarfdump --uuid "$1" | awk '{ print $2 }'; }
+              same_id "$(uuid "$built/comline")" "$(uuid "$symbols/comline.dSYM")"
+              dwarfdump --debug-line "$symbols/comline.dSYM" | grep 'main\.rs' > /dev/null
+              ;;
+            *-windows-*)
+              cp "$built/comline.pdb" "$symbols/"
+              [ -s "$symbols/comline.pdb" ]
+              ;;
+            *)
+              echo "::error::no way to split the symbols of $TARGET"
+              exit 1
+              ;;
+          esac
+          ls -lR "$symbols"
       - name: Package
         env:
           WINDOWS: ${{ matrix.windows }}
@@ -166,16 +220,27 @@ jobs:
           name="comline-$TARGET"
           mkdir -p "stage/$name" dist
           if [ "$WINDOWS" = "true" ]; then
-            cp "target/$TARGET/release/comline.exe" "stage/$name/"
+            cp "target/$TARGET/dist/comline.exe" "stage/$name/"
           else
-            cp "target/$TARGET/release/comline" "stage/$name/"
+            cp "target/$TARGET/dist/comline" "stage/$name/"
           fi
           cp LICENSE README.md "stage/$name/"
-          if [ "$WINDOWS" = "true" ]; then
-            (cd stage && 7z a -tzip "../dist/$name.zip" "$name")
-          else
-            tar -czf "dist/$name.tar.gz" -C stage "$name"
-          fi
+          # macOS has `shasum`, the others `sha256sum`; both write the same lines.
+          sha256=(sha256sum)
+          command -v sha256sum > /dev/null || sha256=(shasum -a 256)
+          for each in "$name" "$name-symbols"; do
+            # Inside: each file, to check what was extracted.
+            (cd "stage/$each" && find . -type f ! -name SHA256SUMS -exec "${sha256[@]}" {} + > ../sums && mv ../sums SHA256SUMS && cat SHA256SUMS)
+            if [ "$WINDOWS" = "true" ]; then
+              (cd stage && 7z a -tzip "../dist/$each.zip" "$each")
+            else
+              tar -czf "dist/$each.tar.gz" -C stage "$each"
+            fi
+          done
+          # Beside: each archive, to check the download.
+          for archive in dist/*; do
+            (cd dist && "${sha256[@]}" "${archive#dist/}" > "${archive#dist/}.sha256")
+          done
           ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -216,8 +281,12 @@ jobs:
           path: dist
       - name: Extract
         run: |
-          tar -xzf "dist/comline-$TARGET.tar.gz"
-          ls -l "comline-$TARGET"
+          (cd dist && sha256sum -c ./*.sha256)
+          for each in "comline-$TARGET" "comline-$TARGET-symbols"; do
+            tar -xzf "dist/$each.tar.gz"
+            (cd "$each" && sha256sum -c SHA256SUMS)
+            ls -l "$each"
+          done
       - name: Run on the runner
         run: |
           ./comline-"$TARGET"/comline --version | tee version.txt
@@ -367,7 +436,10 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: |
-          sha256sum comline-* > SHA256SUMS
+          # Each archive against the checksum made where it was built, then all of
+          # them in one file.
+          for each in *.sha256; do sha256sum -c "$each"; done
+          sha256sum comline-*.tar.gz comline-*.zip > SHA256SUMS
           cat SHA256SUMS
       # A draft: a human reviews the assets and publishes it.
       - name: Create draft release
