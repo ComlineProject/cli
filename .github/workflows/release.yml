@@ -75,8 +75,8 @@ jobs:
 
   # Linux is built for musl, fully static, so the binary runs on any
   # distribution, whatever its glibc. That happens inside the org's ci-tools
-  # image (Rust stable and the musl target, `musl-tools`): the C helpers in
-  # wasmtime's dependency tree need `musl-gcc`, which the runner images don't
+  # image (Rust stable and the musl target, `musl-tools`): the C code of
+  # blake3 and tree-sitter needs `musl-gcc`, which the runner images don't
   # ship. The image is multi-arch, so the arm runner pulls its arm64 variant.
   # harden-runner does not run inside a container job, so those legs have none.
   build:
@@ -148,7 +148,7 @@ jobs:
       - name: Trust the workspace
         if: ${{ matrix.container }}
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      # `cc`-built C code (wasmtime's helpers) must be compiled against musl,
+      # `cc`-built C code (blake3, tree-sitter) must be compiled against musl,
       # not glibc. rustc's musl targets link statically (`crt-static`) by
       # default.
       - name: Compile C against musl
