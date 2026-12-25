@@ -57,6 +57,37 @@ targets, attests the archives, and creates a **draft** GitHub Release holding
 draft and publish it by hand; `cargo binstall` reads those assets (see
 `[package.metadata.binstall]` in `Cargo.toml`).
 
+### Checksums
+
+SHA-256, at three levels:
+
+| File | Covers | Check with |
+|---|---|---|
+| `<archive>.sha256`, beside each archive | that archive | `sha256sum -c comline-<target>.tar.gz.sha256` |
+| `SHA256SUMS`, in the release | every archive | `sha256sum --ignore-missing -c SHA256SUMS` |
+| `SHA256SUMS`, inside each archive | each file in it, the binary or the symbols included | `sha256sum -c SHA256SUMS`, in the extracted directory |
+
+macOS has `shasum -a 256 -c` instead. A checksum shows a file arrived whole. Who
+built it is what the attestation shows:
+`gh attestation verify <archive> --repo ComlineProject/cli`.
+
+### Debug symbols
+
+The released binaries are stripped. Each target's symbols are in the same release,
+as `comline-<target>-symbols.tar.gz` (`.zip` on Windows), and only fit the binary
+built with them. Put the file beside `comline` to get functions and lines in a
+backtrace (`RUST_BACKTRACE=1`) or a debugger:
+
+| Platform | File |
+|---|---|
+| Linux | `comline.debug` |
+| macOS | `comline.dSYM` |
+| Windows | `comline.pdb` |
+
+`comline --version` prints the commit the lines refer to. To build the same thing
+locally, use `cargo build --profile dist`, which keeps the symbols in the binary.
+`cargo install` uses the `release` profile, which has none.
+
 Until then, "release" just means `main` is green and
 `cargo install --path .` works.
 
