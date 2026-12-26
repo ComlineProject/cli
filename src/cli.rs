@@ -316,6 +316,10 @@ Examples:
         #[arg(long)]
         open: bool,
 
+        /// Run the renderer at this path without asking, in this command only, when `comline.toml` names it. Repeatable
+        #[arg(long, value_name = "PATH")]
+        allow_unsafe: Vec<PathBuf>,
+
         #[command(subcommand)]
         command: Option<DocCommand>,
     },
@@ -419,6 +423,10 @@ Examples:
         /// Regenerate automatically when a schema or `config.idp` changes
         #[arg(short, long)]
         watch: bool,
+
+        /// Run the generator at this path without asking, in this command only, when `comline.toml` names it. Repeatable
+        #[arg(long, value_name = "PATH")]
+        allow_unsafe: Vec<PathBuf>,
 
         #[command(subcommand)]
         command: Option<GenerationCommand>,

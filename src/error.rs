@@ -132,6 +132,14 @@ pub enum CliError {
     )]
     ReleaseConfirmationRequired { what: &'static str },
 
+    /// A program that `comline.toml` names by its path, not trusted yet.
+    #[error("`{path}` isn't trusted: this project's comline.toml names it as its {what}")]
+    #[diagnostic(help(
+        "run this in a terminal to be asked, once for this project, or pass `--allow-unsafe \
+         {path}` to run it in this command only"
+    ))]
+    PathNotTrusted { path: String, what: &'static str },
+
     /// One of Comline's own components, which could be installed and isn't.
     #[error("{why}")]
     #[diagnostic(help(
@@ -230,6 +238,7 @@ pub fn exit_code_for(report: &miette::Report) -> i32 {
         Some(CliError::ReleaseConfirmationRequired { .. }) => EXIT_PRECONDITION,
         Some(CliError::ComponentConfirmationRequired { .. }) => EXIT_PRECONDITION,
         Some(CliError::ComponentMissing { .. }) => EXIT_PRECONDITION,
+        Some(CliError::PathNotTrusted { .. }) => EXIT_PRECONDITION,
         None => EXIT_FAILURE,
     }
 }

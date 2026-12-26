@@ -32,32 +32,42 @@ use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::locate;
 use crate::external::External;
-use crate::{components, error, offer, ui, watch};
+use crate::{components, error, offer, trust, ui, watch};
+
+/// What the command line says besides `comline.toml`'s own settings.
+pub struct Flags {
+    pub dry_run: bool,
+    pub list: bool,
+    pub watch: bool,
+    /// Generators that may run without a question.
+    pub allow_unsafe: Vec<PathBuf>,
+}
 
 pub fn run(
     work_dir: &Path,
     config: Option<&Path>,
     overrides: &Overrides,
-    dry_run: bool,
-    list: bool,
-    watching: bool,
+    flags: &Flags,
 ) -> Result<()> {
     let located = locate(work_dir, config)?;
 
-    if watching {
+    if flags.watch {
         let paths = watch::paths(&located.package, located.file.as_deref());
         // Found again on every run: the file may have changed.
         watch::run(&paths, "generate", || {
-            generate_once(locate(work_dir, config)?, overrides, dry_run, list)
+            generate_once(locate(work_dir, config)?, overrides, flags)
         })
     } else {
-        generate_once(located, overrides, dry_run, list)
+        generate_once(located, overrides, flags)
     }
 }
 
-fn generate_once(located: Located, overrides: &Overrides, dry_run: bool, list: bool) -> Result<()> {
+fn generate_once(located: Located, overrides: &Overrides, flags: &Flags) -> Result<()> {
+    let dry_run = flags.dry_run;
     let mut host = CliHost {
         dry_run,
+        project: located.dir.clone(),
+        allowed: flags.allow_unsafe.clone(),
         externals: Vec::new(),
         spinner: None,
     };
@@ -66,7 +76,7 @@ fn generate_once(located: Located, overrides: &Overrides, dry_run: bool, list: b
         ui::finish_spinner(spinner);
     }
     let plan = generated.map_err(error::from_pipeline)?;
-    let written = write_plan(&plan, dry_run, list)?;
+    let written = write_plan(&plan, dry_run, flags.list)?;
 
     ui::success(if dry_run {
         format!("Would write {written} file(s)")
@@ -155,6 +165,10 @@ fn write_plan(plan: &Plan, dry_run: bool, list: bool) -> Result<usize> {
 /// happens.
 struct CliHost {
     dry_run: bool,
+    /// The directory of the `comline.toml` that names the generators.
+    project: PathBuf,
+    /// Generators that may run without a question.
+    allowed: Vec<PathBuf>,
     /// External generators by what names them and timeout.
     externals: Vec<((Program, Duration), (External, Description))>,
     /// Shown while a package's schemas compile.
@@ -171,6 +185,7 @@ impl CliHost {
         let at = match self.externals.iter().position(|(k, _)| *k == key) {
             Some(at) => at,
             None => {
+                trust::named_by_project(&self.project, program, "generator", &self.allowed)?;
                 let generator = External::open(program, timeout)?;
                 let description = generator.describe()?;
                 self.externals.push((key, (generator, description)));

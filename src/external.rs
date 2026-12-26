@@ -57,6 +57,12 @@ pub struct External {
     runner: Runner,
 }
 
+/// Whether the program at `path` is run as WebAssembly, in the sandbox.
+pub fn is_wasm(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("wasm"))
+}
+
 enum Runner {
     Native,
     #[cfg(feature = "gen-wasm")]
@@ -86,10 +92,7 @@ impl External {
                 path.display()
             ));
         }
-        let is_wasm = path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("wasm"));
-        let runner = if is_wasm {
+        let runner = if is_wasm(path) {
             #[cfg(feature = "gen-wasm")]
             {
                 Runner::Wasm(

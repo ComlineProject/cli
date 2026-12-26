@@ -116,7 +116,7 @@ fn matches_installed(kind: Kind) {
         .unwrap();
         comline_cmd()
             .current_dir(&project)
-            .arg("generation")
+            .args(["generation", "--allow-unsafe", &file])
             .assert()
             .success();
         let external = tree(&project.join("generated"));
@@ -152,7 +152,7 @@ fn refused(kind: Kind, mode: &str, extra: &str, expected: &str) -> String {
     .unwrap();
     let output = comline_cmd()
         .current_dir(&project)
-        .arg("generation")
+        .args(["generation", "--allow-unsafe", &file])
         .assert()
         .failure()
         .get_output()
@@ -300,7 +300,7 @@ fn a_language_the_generator_does_not_offer_is_refused() {
     .unwrap();
     comline_cmd()
         .current_dir(&project)
-        .arg("generation")
+        .args(["generation", "--allow-unsafe", &file])
         .assert()
         .failure()
         .stderr(predicate::str::contains(format!(
@@ -326,7 +326,7 @@ fn renderer_matches_builtin(kind: Kind, bin: &str, format: &str) {
     .unwrap();
     comline_cmd()
         .current_dir(&project)
-        .arg("doc")
+        .args(["doc", "--allow-unsafe", &file])
         .assert()
         .success();
     // The cache manifests differ by design: each names its renderer.
@@ -375,7 +375,7 @@ fn a_generator_that_offers_no_renderer_is_refused_as_one() {
     .unwrap();
     comline_cmd()
         .current_dir(&project)
-        .arg("doc")
+        .args(["doc", "--allow-unsafe", &file])
         .assert()
         .failure()
         .stderr(predicate::str::contains(
@@ -397,7 +397,7 @@ fn an_external_generators_connections_link_is_shown() {
     .unwrap();
     comline_cmd()
         .current_dir(&project)
-        .arg("generation")
+        .args(["generation", "--allow-unsafe", &file])
         .assert()
         .success()
         .stderr(predicate::str::contains(
@@ -422,7 +422,7 @@ fn an_external_generator_without_a_connections_link_gets_none() {
     .unwrap();
     let output = comline_cmd()
         .current_dir(&project)
-        .arg("generation")
+        .args(["generation", "--allow-unsafe", &file])
         .assert()
         .success()
         .stderr(predicate::str::contains("and none is on a connection"))
@@ -430,4 +430,108 @@ fn an_external_generator_without_a_connections_link_gets_none() {
         .clone();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains("http"), "{stderr}");
+}
+
+/// What a project names by its path runs only once the user says so.
+#[test]
+fn a_program_a_project_names_is_not_run_unasked() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = fixture_project(temp.path());
+    let generator = install(&project, Kind::Native, "real", "gen");
+    let renderer = install(&project, Kind::Native, "renderer", "render");
+    fs::write(
+        project.join("comline.toml"),
+        format!("[doc]\nrenderer = \"{renderer}\"\n\n[[generate.target]]\ngenerator = \"{generator}\"\n"),
+    )
+    .unwrap();
+    // The file this run would remember it in, if it could.
+    let trust = temp.path().join("trust.json");
+    let run = |dir: &Path, args: &[&str]| {
+        let mut command = comline_cmd();
+        command
+            .current_dir(dir)
+            .env("COMLINE_TRUST", &trust)
+            .args(args);
+        command.assert()
+    };
+    for (command, file) in [("generation", &generator), ("doc", &renderer)] {
+        for args in [&[command][..], &[command, "--allow-unsafe", "comline.toml"]] {
+            run(&project, args)
+                .code(2)
+                .stderr(predicate::str::contains(format!("`{file}` isn't trusted")))
+                .stderr(predicate::str::contains("--allow-unsafe"));
+        }
+        // Relative to where it's run, or to `comline.toml`.
+        run(&project, &[command, "--allow-unsafe", file]).success();
+        run(&project.join("src"), &[command, "--allow-unsafe", file]).success();
+        run(&project, &[command]).code(2);
+    }
+    assert!(!trust.exists(), "a flag isn't remembered");
+
+    // One that can't be read trusts nothing, and stays as it is.
+    fs::write(&trust, "{").unwrap();
+    run(&project, &["generation"])
+        .code(1)
+        .stderr(predicate::str::contains("trust.json"));
+    assert_eq!(fs::read_to_string(&trust).unwrap(), "{");
+}
+
+/// On a terminal it's asked once for each project, whatever the file becomes.
+#[cfg(unix)]
+#[test]
+fn a_projects_program_is_asked_about_once() {
+    use crate::store_terminal::{finish, on_terminal, question};
+    use expectrl::Expect;
+
+    let temp = tempfile::tempdir().unwrap();
+    let trust = temp.path().join("config/trust.json");
+    let named = |owner: &str| {
+        let dir = temp.path().join(owner);
+        fs::create_dir(&dir).unwrap();
+        let project = fixture_project(&dir);
+        let file = install(&project, Kind::Native, "real", "gen");
+        let target = format!("[[generate.target]]\ngenerator = \"{file}\"\n");
+        fs::write(project.join("comline.toml"), target).unwrap();
+        (project, file)
+    };
+    let start = |project: &Path| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_comline"));
+        command
+            .current_dir(project)
+            .env("COMLINE_COMPONENTS", test_components())
+            .env("COMLINE_TRUST", &trust)
+            .arg("generation");
+        on_terminal(command)
+    };
+    let (one, file) = named("one");
+
+    let mut session = start(&one);
+    let asked = question(&mut session);
+    assert!(asked.contains("can do anything you can"), "{asked}");
+    session.send_line("").unwrap();
+    let (output, code) = finish(session);
+    assert_eq!(code, 2, "{output}");
+    assert!(!trust.exists() && !one.join("generated").exists());
+
+    let mut session = start(&one);
+    question(&mut session);
+    session.send_line("y").unwrap();
+    let (output, code) = finish(session);
+    assert_eq!(code, 0, "{output}");
+    assert!(one.join("generated").exists());
+
+    // Rebuilt: another file at the same path.
+    let rebuilt = one.join(&file);
+    let mut bytes = fs::read(&rebuilt).unwrap();
+    bytes.extend(b"another build");
+    fs::write(&rebuilt, bytes).unwrap();
+    let (output, code) = finish(start(&one));
+    assert_eq!(code, 0, "{output}");
+    assert!(!output.contains("[y/N]"), "{output}");
+
+    // The same path in another project is another program.
+    let mut session = start(&named("two").0);
+    question(&mut session);
+    session.send_line("n").unwrap();
+    assert_eq!(finish(session).1, 2);
 }

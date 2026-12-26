@@ -8,6 +8,7 @@ mod external;
 mod history;
 mod offer;
 mod release;
+mod trust;
 mod ui;
 mod watch;
 
@@ -184,6 +185,7 @@ fn run(cli: Cli) -> Result<()> {
             changelog_from,
             format,
             open,
+            allow_unsafe,
             command,
         } => match command {
             Some(cli::DocCommand::Open { format }) => {
@@ -198,6 +200,7 @@ fn run(cli: Cli) -> Result<()> {
                     changelog_from,
                     formats: format,
                     open,
+                    allow_unsafe,
                 },
             ),
         },
@@ -219,6 +222,7 @@ fn run(cli: Cli) -> Result<()> {
             dry_run,
             list,
             watch,
+            allow_unsafe,
             command: None,
         } => {
             let overrides = comline_codegen::config::Overrides {
@@ -241,7 +245,13 @@ fn run(cli: Cli) -> Result<()> {
                     .collect(),
                 ..Default::default()
             };
-            commands::generation::run(&work_dir, config, &overrides, dry_run, list, watch)
+            let flags = commands::generation::Flags {
+                dry_run,
+                list,
+                watch,
+                allow_unsafe,
+            };
+            commands::generation::run(&work_dir, config, &overrides, &flags)
         }
         Commands::Cache { command } => match command {
             CacheCommand::Dir => commands::cache::dir(),

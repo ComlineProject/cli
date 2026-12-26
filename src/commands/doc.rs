@@ -58,7 +58,7 @@ use miette::{miette, IntoDiagnostic, Result, WrapErr};
 use serde::{Deserialize, Serialize};
 
 use crate::commands::{core_err, locate};
-use crate::{components, external, history, ui};
+use crate::{components, external, history, trust, ui};
 
 /// The command line's say, each overriding its `[doc]` key.
 #[derive(Debug, Default)]
@@ -69,6 +69,8 @@ pub struct Flags {
     pub formats: Vec<String>,
     /// `--open`: open the first format's index once rendered.
     pub open: bool,
+    /// Renderers that may run without a question.
+    pub allow_unsafe: Vec<PathBuf>,
 }
 
 /// The cache manifest's file name, in each format's folder.
@@ -223,7 +225,7 @@ pub fn run(work_dir: &Path, config: Option<&Path>, flags: Flags) -> Result<()> {
     let cfg = located.toml.doc;
     let (out, formats) = out_and_formats(&located.dir, &cfg, &flags)?;
     let changelog_from = flags.changelog_from.or(cfg.changelog_from.clone());
-    let renderers = Renderers::new(&located.dir, &cfg, &formats)?;
+    let renderers = Renderers::new(&located.dir, &cfg, &formats, &flags.allow_unsafe)?;
 
     if let Some(spec) = &flags.version {
         let mut version = frozen_version(work_dir, spec)?;
@@ -449,8 +451,8 @@ impl External {
 
 impl Renderers {
     /// The renderers for `formats`, with `work_dir` the directory of the file
-    /// `cfg` is from.
-    fn new(work_dir: &Path, cfg: &Doc, formats: &[String]) -> Result<Self> {
+    /// `cfg` is from. `allowed` may run without a question.
+    fn new(work_dir: &Path, cfg: &Doc, formats: &[String], allowed: &[PathBuf]) -> Result<Self> {
         let timeout = cfg
             .timeout
             .map(Duration::from_secs)
@@ -461,7 +463,9 @@ impl Renderers {
             installed: BTreeMap::new(),
         };
         if let Some(program) = &cfg.renderer {
-            renderers.named = Some(External::open(&program.from_dir(work_dir), timeout)?);
+            let program = program.from_dir(work_dir);
+            trust::named_by_project(work_dir, &program, "renderer", allowed)?;
+            renderers.named = Some(External::open(&program, timeout)?);
             return Ok(renderers);
         }
         for format in formats.iter().filter(|f| *f != "json") {
