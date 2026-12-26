@@ -317,10 +317,16 @@ fn run(cli: Cli) -> Result<()> {
                 commit,
                 version,
                 no_hash,
+                yes,
                 accept_unverified,
             } => {
                 let source = commands::add::Source::from_args(dir, git, commit, version)?;
-                commands::add::run(&work_dir, source, !no_hash, accept_unverified)
+                let options = commands::add::Options {
+                    pin: !no_hash,
+                    yes,
+                    accept_unverified,
+                };
+                commands::add::run(&work_dir, source, options)
             }
             DepsCommand::Accept { target, yes } => commands::accept::run(&work_dir, &target, yes),
             DepsCommand::Pin {

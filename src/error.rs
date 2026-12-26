@@ -126,6 +126,12 @@ pub enum CliError {
     )]
     AcceptanceRequired { flag: &'static str },
 
+    #[error("refusing to add a git dependency without confirmation: it's somebody else's code")]
+    #[diagnostic(help(
+        "re-run in a terminal to be asked, or pass `--yes` once you've looked at the repository"
+    ))]
+    GitDependencyUnconfirmed,
+
     #[error(
         "refusing to {what} without confirmation: re-run in a terminal to be asked, or pass \
          `--yes`"
@@ -236,6 +242,7 @@ pub fn exit_code_for(report: &miette::Report) -> i32 {
         Some(CliError::ResetConfirmationRequired) => EXIT_PRECONDITION,
         Some(CliError::PruneConfirmationRequired) => EXIT_PRECONDITION,
         Some(CliError::AcceptanceRequired { .. }) => EXIT_PRECONDITION,
+        Some(CliError::GitDependencyUnconfirmed) => EXIT_PRECONDITION,
         Some(CliError::ReleaseConfirmationRequired { .. }) => EXIT_PRECONDITION,
         Some(CliError::ComponentUnsafe { .. }) => EXIT_PRECONDITION,
         Some(CliError::ComponentMissing { .. }) => EXIT_PRECONDITION,

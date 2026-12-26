@@ -6,14 +6,14 @@
 //! says what the release is: the manifest a component is installed with, and
 //! each archive's file and size. Everything else is checked against it.
 //!
-//! What this doesn't say is whether to trust a component: that's `crate::trust`,
-//! which takes only [`is_official`] from here.
+//! What this doesn't say is whether to trust a component: that's `crate::trust`.
 
 use std::fmt;
 use std::io::{Cursor, Read};
 use std::process::Command;
 
 use comline_codegen::protocol::check_description;
+use comline_components::trust::own_repository;
 use comline_components::{Digest, Manifest, Name, MANIFEST_FORMAT};
 use miette::{miette, Result};
 use semver::Version;
@@ -65,8 +65,7 @@ impl Source {
     /// Where `name` is released: Comline's own repository for `comline/…`, and
     /// what the user says, `from`, for anyone else's.
     pub fn of(name: &Name, from: Option<&str>) -> Result<Self> {
-        let own = name.as_str().strip_prefix("comline/");
-        let own = own.map(|short| format!("{}/comline-{short}", own_repositories()));
+        let own = own_repository(name);
         let repository = match (&own, from) {
             (_, Some(from)) => repository(from)?,
             (Some(own), None) => own.clone(),
@@ -333,25 +332,6 @@ fn tagged(listing: &str) -> Vec<Version> {
         .filter_map(|line| line.split_once("refs/tags/")?.1.strip_prefix(TAG))
         .filter_map(|version| Version::parse(version).ok())
         .collect()
-}
-
-/// Whether this is one of Comline's own, downloaded from its repository. The name
-/// alone says nothing: a file can have any.
-pub fn is_official(manifest: &Manifest) -> bool {
-    let own = Source::of(&manifest.name, None).ok();
-    own.is_some_and(|own| manifest.repository.as_ref() == Some(&own.repository))
-}
-
-/// Where Comline's own repositories are. The tests have them on this machine:
-/// a debug build can be told so, and a released one can't, since it's what
-/// makes a component Comline's own.
-fn own_repositories() -> String {
-    let told = if cfg!(debug_assertions) {
-        std::env::var("COMLINE_TEST_REPOSITORIES").ok()
-    } else {
-        None
-    };
-    told.unwrap_or_else(|| "https://github.com/ComlineProject".to_string())
 }
 
 /// A repository's address as it's used here: `https`, with a host and a path.

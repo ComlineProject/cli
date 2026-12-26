@@ -286,6 +286,7 @@ fn a_git_dependency_moves_to_another_commit() {
             &first,
             "--version",
             "1.0.0",
+            "--yes",
         ],
     )
     .success();
