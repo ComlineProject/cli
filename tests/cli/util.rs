@@ -18,7 +18,14 @@ pub fn comline_cmd() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_comline"));
     command.env("COMLINE_CACHE", test_cache());
     command.env("COMLINE_COMPONENTS", test_components());
+    command.env("COMLINE_TRUST", test_trust());
     command
+}
+
+/// The record of what's trusted (`COMLINE_TRUST`) for every `comline` run under
+/// test, unless it names another. There's none, so nothing is.
+pub fn test_trust() -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("comline-trust.json")
 }
 
 /// The store every `comline` run under test has, unless it names another:
