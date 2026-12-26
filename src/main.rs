@@ -263,6 +263,9 @@ fn run(cli: Cli) -> Result<()> {
                 name,
                 symbols,
             }),
+            ComponentCommand::Update { name, hash } => {
+                commands::component::update(name.as_deref(), hash.as_deref())
+            }
             ComponentCommand::List { json } => commands::component::list(json),
             ComponentCommand::Remove { name, version } => {
                 commands::component::remove(&name, version.as_deref())
