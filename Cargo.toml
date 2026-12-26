@@ -54,17 +54,17 @@ comline-core = { git = "https://github.com/ComlineProject/core", rev = "17fd6237
 comline-formatter = { git = "https://github.com/ComlineProject/formatter", rev = "e09ab8b63cd4c7a2048fde0451c83c234de3c6e3" }
 # The generators themselves aren't here: they're components, installed on their
 # own (src/offer.rs). `tests/fixtures/generators` pins the ones the tests run.
-comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "d1f384d5dfc5e872fa75efd7dc5cd796293a0b7c" }
+comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195" }
 # The installed generators and renderers (`comline component`), in the store the
 # language server reads too. Same generation rev as `comline-codegen`.
-comline-components = { git = "https://github.com/ComlineProject/generation", rev = "d1f384d5dfc5e872fa75efd7dc5cd796293a0b7c" }
+comline-components = { git = "https://github.com/ComlineProject/generation", rev = "1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195" }
 # The official Markdown and HTML documentation renderers (`comline doc`),
 # built in. Same generation rev as `comline-codegen`.
-comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "d1f384d5dfc5e872fa75efd7dc5cd796293a0b7c" }
-comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "d1f384d5dfc5e872fa75efd7dc5cd796293a0b7c" }
+comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195" }
+comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195" }
 # Generating a package on disk: its history, the versions a target selects,
 # and the dependencies it links. Same generation rev as `comline-codegen`.
-comline-codegen-pipeline = { git = "https://github.com/ComlineProject/generation", rev = "d1f384d5dfc5e872fa75efd7dc5cd796293a0b7c" }
+comline-codegen-pipeline = { git = "https://github.com/ComlineProject/generation", rev = "1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195" }
 # `comline conformance`: the conformance runner (corpus loading, judging,
 # profile proofs) and its case format, a public spec. Pinned by git rev.
 comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "f54da6a6c84d82278e38ffcddb38e98b7fb59804" }

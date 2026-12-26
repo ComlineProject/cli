@@ -13,6 +13,7 @@ use comline_codegen::config::{
     self as gen_config, Overrides, PackageRef, PackageSource, VersionSpec, FILE_NAME,
 };
 use comline_codegen::program::Program;
+use comline_codegen::targets::{self, default_generator, Proven};
 use comline_codegen::Mode;
 use comline_codegen_pipeline::linking::{absolute, plain, relative};
 use comline_codegen_pipeline::locate::Located;
@@ -289,7 +290,7 @@ pub fn show(work_dir: &Path, config: Option<&Path>) -> Result<()> {
     match (targets, declared_error) {
         (Some(targets), _) if targets.is_empty() => ui::detail("targets: none"),
         (Some(targets), _) => {
-            for t in targets {
+            for Shown { target: t, proven } in &targets {
                 ui::group(format!("target {}#{}", t.language, t.lang_version));
                 ui::detail(format!("out: {}", ui::shown_path(&located.dir, &t.out)));
                 match t.mode {
@@ -300,18 +301,8 @@ pub fn show(work_dir: &Path, config: Option<&Path>) -> Result<()> {
                     Mode::Lib => ui::detail("mode: lib"),
                 }
                 ui::detail(format!("package_versions: {}", versions(&t.versions)));
-                let generator = match &t.generator {
-                    Some(named) => Ok(Some(named.clone())),
-                    None => components::default_generator(&t.language),
-                };
-                match generator {
-                    Ok(Some(Program::Path(path))) => ui::detail(format!(
-                        "generator: {}",
-                        ui::shown_path(&located.dir, &path)
-                    )),
-                    Ok(Some(installed)) => {
-                        ui::detail(format!("generator: {installed} (installed)"))
-                    }
+                match generator(&located, t, proven) {
+                    Ok(Some(generator)) => ui::detail(format!("generator: {generator}")),
                     Ok(None) => {}
                     Err(e) => ui::warn(format!("generator: {e}")),
                 }
@@ -354,15 +345,43 @@ pub fn check(work_dir: &Path, config: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
+/// What a target's code comes from: the generator it names, the one its
+/// packages were proven with, or the installed one.
+fn generator(
+    located: &Located,
+    target: &gen_config::ResolvedTarget,
+    proven: &[Proven],
+) -> Result<Option<String>> {
+    let program = match &target.generator {
+        Some(Program::Path(path)) => return Ok(Some(ui::shown_path(&located.dir, path))),
+        Some(installed) => Some(installed.clone()),
+        None => match default_generator(&target.language, proven).map_err(|e| miette!("{e}"))? {
+            Some(proven) => {
+                let state = match components::with_hash(&proven.hash)? {
+                    Some(_) => "installed",
+                    None => "not installed",
+                };
+                return Ok(Some(format!(
+                    "{} {} (proven with it, {state})",
+                    proven.name, proven.version
+                )));
+            }
+            None => components::default_generator(&target.language)?,
+        },
+    };
+    Ok(program.map(|installed| format!("{installed} (installed)")))
+}
+
+/// A target, and what its packages were proven with.
+struct Shown {
+    target: gen_config::ResolvedTarget,
+    proven: Vec<Proven>,
+}
+
 /// Every target `located`'s file resolves to, against the languages its
 /// package declares: what `generation` would generate. The error when the
 /// package doesn't compile or a target doesn't resolve.
-fn targets(
-    located: &Located,
-) -> (
-    Option<Vec<gen_config::ResolvedTarget>>,
-    Option<miette::Report>,
-) {
+fn targets(located: &Located) -> (Option<Vec<Shown>>, Option<miette::Report>) {
     let spinner = ui::spinner("compiling the package");
     let compiled = comline_core::package::build::compile_package(&located.package);
     ui::finish_spinner(spinner);
@@ -381,7 +400,18 @@ fn targets(
         &located.dir,
         &Overrides::default(),
     ) {
-        Ok(targets) => (Some(targets), None),
+        Ok(targets) => {
+            let own = context.config_frozen.as_deref().unwrap_or_default();
+            let own = (context.config.name.value.as_str(), own);
+            let dependencies = &context.dependency_configs;
+            let shown = targets.into_iter().map(|target| {
+                let dependencies = dependencies.iter().map(|(n, c)| (n.as_str(), c.as_slice()));
+                let packages = std::iter::once(own).chain(dependencies);
+                let proven = targets::proven(packages, &target.language);
+                Shown { target, proven }
+            });
+            (Some(shown.collect()), None)
+        }
         Err(e) => (None, Some(e)),
     }
 }

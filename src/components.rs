@@ -10,6 +10,7 @@ use std::time::Duration;
 use comline_codegen::program::{self, Program};
 use comline_codegen::Registry;
 use comline_components::{default_root, Digest, Error, Installed, Name, Store, COMPONENTS_ENV};
+use comline_core::package::config::ir::frozen::ProvenGenerator;
 use miette::{miette, Result};
 use semver::Version;
 
@@ -70,12 +71,35 @@ fn warn(problems: &[Error]) {
 /// The installed component `named`, offered when it's missing and is one of
 /// Comline's own.
 pub fn installed(named: &program::Installed) -> Result<Installed> {
+    let missing = format!("`{}` isn't installed", Program::Installed(named.clone()));
+    installed_for(named, missing)
+}
+
+/// The generator that a graph's packages were proven with, offered when it's
+/// missing. Never another version in its place: which one is installed would
+/// then decide what a package generates. A linked build of it is the one, as
+/// everywhere, and a file that isn't the one they name is used and told
+/// ([`Event::ProvenWithAnother`](comline_codegen_pipeline::generate::Event)).
+pub fn proven(language: &str, proven: &ProvenGenerator) -> Result<Program> {
+    let named = program::Installed {
+        name: proven.name.clone(),
+        version: Some(proven.version.clone()),
+    };
+    let missing = format!(
+        "this package was proven with the {language} generator {} {}, which isn't installed \
+         (`generator` in comline.toml can name another)",
+        proven.name, proven.version
+    );
+    installed_for(&named, missing).map(|found| program(&found))
+}
+
+/// [`installed`], saying `missing` when it isn't.
+fn installed_for(named: &program::Installed, missing: String) -> Result<Installed> {
     let name: Name = named.name.parse().map_err(|e: String| miette!("{e}"))?;
     let version = named.version.as_deref().map(|v| {
         Version::parse(v).map_err(|e| miette!("`{name}`: `{v}` isn't a component's version: {e}"))
     });
     let version = version.transpose()?;
-    let missing = format!("`{}` isn't installed", Program::Installed(named.clone()));
     let store = store()?;
     refresh_links(&store);
     let mut found = store.find(&name, version.as_ref());

@@ -143,7 +143,7 @@ impl External {
         ))
     }
 
-    /// Its file's hash.
+    /// Its file's hash, hex digits only.
     pub fn hash(&self) -> Result<String> {
         match &self.runner {
             Runner::Native => std::fs::read(&self.path)
