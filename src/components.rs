@@ -67,8 +67,9 @@ fn warn(problems: &[Error]) {
     }
 }
 
-/// Opens the installed component `named`.
-pub fn open(named: &program::Installed, timeout: Duration, usage: &Use) -> Result<External> {
+/// The installed component `named`, offered when it's missing and is one of
+/// Comline's own.
+pub fn installed(named: &program::Installed) -> Result<Installed> {
     let name: Name = named.name.parse().map_err(|e: String| miette!("{e}"))?;
     let version = named.version.as_deref().map(|v| {
         Version::parse(v).map_err(|e| miette!("`{name}`: `{v}` isn't a component's version: {e}"))
@@ -81,15 +82,29 @@ pub fn open(named: &program::Installed, timeout: Duration, usage: &Use) -> Resul
     if found.is_none() && offer::component(&name, version.as_ref(), missing.clone())? {
         found = store.find(&name, version.as_ref());
     }
-    let Some(found) = found else {
-        return Err(miette!(
+    found.ok_or_else(|| {
+        miette!(
             help = format!(
                 "install it with `comline component add {name} --from <repository>`, or from a \
                  file; `comline component list` shows what's installed"
             ),
             "{missing}"
-        ));
-    };
+        )
+    })
+}
+
+/// The installed component whose file has `hash`, `blake3:...`. Not a linked
+/// build: its file changes.
+pub fn with_hash(hash: &str) -> Result<Option<Installed>> {
+    let found = store()?.list().components;
+    let is_it = |c: &Installed| c.linked.is_none() && c.manifest.hash.to_string() == hash;
+    Ok(found.into_iter().find(is_it))
+}
+
+/// Opens the installed component `named`.
+pub fn open(named: &program::Installed, timeout: Duration, usage: &Use) -> Result<External> {
+    let found = installed(named)?;
+    let name = &found.manifest.name;
     usage.component(&found)?;
     let wasm = found.wasm().map_err(|e| {
         let help = match &found.linked {
@@ -106,16 +121,30 @@ pub fn open(named: &program::Installed, timeout: Duration, usage: &Use) -> Resul
 
 /// What's installed for `language`, for a target that names no generator.
 pub fn default_generator(language: &str) -> Result<Option<Program>> {
+    Ok(default_installed(language)?.as_ref().map(program))
+}
+
+/// [`default_generator`], as it's installed.
+pub fn default_installed(language: &str) -> Result<Option<Installed>> {
     default("generator", None, |store, _| {
         store.default_generator(language, None)
     })
 }
 
+/// What names `component`, at its version.
+pub fn program(component: &Installed) -> Program {
+    Program::Installed(program::Installed {
+        name: component.manifest.name.to_string(),
+        version: Some(component.manifest.version.to_string()),
+    })
+}
+
 /// What's installed for `format` in place of the built-in renderer.
 pub fn default_renderer(format: &str, builtin: Option<&str>) -> Result<Option<Program>> {
-    default("renderer", builtin, |store, builtin| {
+    let found = default("renderer", builtin, |store, builtin| {
         store.default_renderer(format, builtin)
-    })
+    })?;
+    Ok(found.as_ref().map(program))
 }
 
 /// `key` is what names one in `comline.toml`.
@@ -123,7 +152,7 @@ fn default(
     key: &str,
     builtin: Option<&str>,
     choose: impl Fn(&Store, Option<&Version>) -> comline_components::Result<Option<Installed>>,
-) -> Result<Option<Program>> {
+) -> Result<Option<Installed>> {
     let Some(store) = usable() else {
         return Ok(None);
     };
@@ -131,20 +160,14 @@ fn default(
         .map(Version::parse)
         .transpose()
         .map_err(|e| miette!("a built-in renderer has no proper version: {e}"))?;
-    let found = choose(&store, builtin.as_ref()).map_err(|e| {
+    choose(&store, builtin.as_ref()).map_err(|e| {
         miette!(
             help = format!(
                 "name the one to use in comline.toml, like `{key} = {{ name = \"acme/{key}\" }}`"
             ),
             "{e}"
         )
-    })?;
-    Ok(found.map(|c| {
-        Program::Installed(program::Installed {
-            name: c.manifest.name.to_string(),
-            version: Some(c.manifest.version.to_string()),
-        })
-    }))
+    })
 }
 
 /// Every generator a target can get without naming one, for what each supports.

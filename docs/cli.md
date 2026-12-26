@@ -24,6 +24,7 @@ This is the long-form reference. For a two-minute tour see the
     - [`store diff`](#comline-store-diff)
   - [`generation`](#comline-generation)
     - [`generation clean`](#comline-generation-clean)
+    - [`generation pin`](#comline-generation-pin)
   - [`doc`](#comline-doc)
   - [`inspect`](#comline-inspect)
   - [`conformance`](#comline-conformance)
@@ -279,7 +280,7 @@ reads a given file instead, whatever it's named, so one directory can hold
 several (`comline.client.toml`, `comline.server.toml`).
 
 The commands that change a package or its history (`package`, `deps` other
-than `list`, `store`, `fix`) run in the package's own directory. In a
+than `list`, `store`, `fix`, `generation pin`) run in the package's own directory. In a
 consumer's directory they say where the package is.
 
 #### `comline config init`
@@ -930,6 +931,42 @@ comline generation clean --dry-run
 comline generation clean
 comline generation clean --target rust
 ```
+
+#### `comline generation pin`
+
+```
+comline generation pin [--target <lang>] [--generator <name>[@<version>]] [--dry-run] [--allow-unsafe <name>]...
+```
+
+Name, in `config.idp`, the exact generator each declared language was proven
+with:
+
+```text
+rust#1.85.0 = {
+    generator = {
+        name = "comline/rust"
+        version = "0.1.0"
+        hash = "blake3:…"
+    }
+}
+```
+
+The installed generator runs over the whole package first, and nothing it
+generates is written. `config.idp` changes only when every language worked, and
+only in these entries. `comline package build` never writes them.
+
+- `--target <lang>` pins only that language.
+- `--generator <name>[@<version>]` uses that installed generator, for the
+  languages it generates, in place of the one `comline generation` would take.
+- `--dry-run` runs the generators and says what would change.
+- `--allow-unsafe <name>` uses a component that isn't trusted, once.
+
+A build linked with `comline component link` can't be named, as nobody else can
+get it. When the new generator supports less than the one named before, the
+command says what, if the earlier one is still installed.
+
+The entry is part of the package: changing it calls for a patch release, and
+moves the hash that dependants pin.
 
 ### `comline doc`
 

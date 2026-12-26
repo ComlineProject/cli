@@ -3,6 +3,7 @@
 use comline_core::package::build::cas::build::UnseenConfig;
 use comline_core::package::build::VersionBump;
 use comline_core::package::config::ir::diff::{ConfigChange, ConfigChanges};
+use comline_core::package::config::ir::frozen::ProvenGenerator;
 use comline_core::schema::ir::diff::{BreakingChange, Modification, NewFeature, SchemaChanges};
 use comline_core::schema::ir::unverified;
 
@@ -115,6 +116,44 @@ fn config_line(change: &ConfigChange) -> String {
             "~",
             format!("Changed the package `id` (a different package): {old} {arrow} {new}"),
         ),
+        ConfigChange::GeneratorChanged { language, old, new } => generator_line(language, old, new),
+    }
+}
+
+fn generator_line(
+    language: &str,
+    old: &Option<ProvenGenerator>,
+    new: &Option<ProvenGenerator>,
+) -> String {
+    let shown = |g: &ProvenGenerator| format!("{} {}", g.name, g.version);
+    match (old, new) {
+        // Only the file differs, which its name and version don't show.
+        (Some(old), Some(new)) if shown(old) == shown(new) => mark(
+            "🔄",
+            "~",
+            format!("`{language}` is proven with another file of {}", shown(new)),
+        ),
+        (Some(old), Some(new)) => mark(
+            "🔄",
+            "~",
+            format!(
+                "`{language}` is proven with {} {} {}",
+                shown(old),
+                ui::arrow(),
+                shown(new)
+            ),
+        ),
+        (None, Some(new)) => mark(
+            "➕",
+            "+",
+            format!("`{language}` is proven with {}", shown(new)),
+        ),
+        (Some(old), None) => mark(
+            "❌",
+            "-",
+            format!("`{language}` no longer names {}", shown(old)),
+        ),
+        (None, None) => String::new(),
     }
 }
 
