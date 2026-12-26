@@ -637,6 +637,44 @@ changed by hand is checked out again, and the log says so.
   fetched again when next resolved, so it asks nothing. The directory
   `COMLINE_CACHE` names is left in place.
 
+### `comline component`
+
+```
+comline component add <file> --name <owner>/<name> [--symbols <file>]
+comline component list [--json]
+comline component remove <name> [--version <version>]
+```
+
+A component is a generator or a documentation renderer: a `.wasm` with a name, a
+version and a hash. Installed components are kept in one place for every package
+on the machine: `COMLINE_COMPONENTS` when it's set, else `comline/components` in
+the platform's data directory (`$XDG_DATA_HOME` or `~/.local/share` on Linux,
+`~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows).
+`comline cache clean` doesn't touch them.
+
+`comline generation` and `comline doc` **don't use installed components yet**.
+
+- `add` installs one from a file. It runs the component once, with no access to
+  files, the environment or the network, to ask what it is and which version.
+  Nothing but a `.wasm` is ever run.
+  Adding the same file again changes nothing, or repairs a damaged copy. Another
+  file with the same name and version is refused until the installed one is
+  removed.
+- `add --symbols` also installs its debug symbols: the same build's `.wasm`
+  before it was stripped. Symbols of another build are refused. For a component
+  that's already installed, add it again with this option.
+- `list` shows each component's name, version, hash and what it generates or
+  renders. `--json` has everything it says about itself. An entry that can't be
+  read is a warning, and the rest are still listed.
+- `remove` removes one with its symbols, without asking. With several versions
+  installed, `--version` says which.
+
+```bash
+comline component add comline-gen-rust.wasm --name comline/rust
+comline component list
+comline component remove comline/rust
+```
+
 ### `comline generation`
 
 ```

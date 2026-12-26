@@ -58,7 +58,7 @@ pub const COMMAND_GROUPS: &[(&str, &[&str])] = &[
     ("Generation", &["generation", "doc", "inspect"]),
     (
         "Tooling",
-        &["targets", "conformance", "completions", "help"],
+        &["component", "targets", "conformance", "completions", "help"],
     ),
 ];
 
@@ -464,6 +464,25 @@ Examples:
     Cache {
         #[command(subcommand)]
         command: CacheCommand,
+    },
+
+    /// Manage the installed generators and documentation renderers
+    #[command(long_about = "\
+Add, list and remove components: generators and documentation renderers, each a \
+`.wasm` with a name, a version and a hash. They're kept in one place for every \
+package on this machine: `COMLINE_COMPONENTS` when it's set, else \
+`comline/components` in the platform's data directory (`~/.local/share` on Linux, \
+`~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows).
+
+`comline generation` and `comline doc` don't use installed components yet.
+
+Examples:
+  comline component add comline-gen-rust.wasm --name comline/rust
+  comline component list
+  comline component remove comline/rust")]
+    Component {
+        #[command(subcommand)]
+        command: ComponentCommand,
     },
 
     /// Manage the package's dependencies
@@ -958,6 +977,50 @@ Remove the repositories and checkouts in the cache (its `git/` directory). \
 They can all be fetched again, and are when a dependency is next resolved, \
 so this asks nothing. The directory `COMLINE_CACHE` names is left in place.")]
     Clean,
+}
+
+/// `comline component <subcommand>`.
+#[derive(Debug, clap::Subcommand)]
+pub enum ComponentCommand {
+    /// Install a component from a `.wasm` file
+    #[command(long_about = "\
+Install a component from a `.wasm` file. It is run once, with no access to files, \
+the environment or the network, to ask what it is and which version. Only a `.wasm` \
+can be a component.
+
+Adding a file again changes nothing, or repairs it if its copy was damaged. Another \
+file with the same name and version is refused until the installed one is removed.")]
+    Add {
+        /// The component's `.wasm`
+        #[arg(value_name = "FILE")]
+        file: PathBuf,
+
+        /// What to call it: `<owner>/<name>`, like `comline/rust`
+        #[arg(long, value_name = "OWNER/NAME")]
+        name: String,
+
+        /// Its debug symbols: the same build's `.wasm`, before it was stripped
+        #[arg(long, value_name = "FILE")]
+        symbols: Option<PathBuf>,
+    },
+
+    /// List the installed components
+    List {
+        /// Print the list as JSON, with all that each component says it supports
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Remove an installed component, and its debug symbols
+    Remove {
+        /// Its name, like `comline/rust`
+        #[arg(value_name = "OWNER/NAME")]
+        name: String,
+
+        /// Which version, when several are installed
+        #[arg(long, value_name = "VERSION")]
+        version: Option<String>,
+    },
 }
 
 /// `comline store <subcommand>`.

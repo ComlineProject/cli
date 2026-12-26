@@ -11,10 +11,15 @@ use assert_cmd::Command;
 /// which works regardless of a custom `CARGO_TARGET_DIR` (unlike the deprecated
 /// `Command::cargo_bin`).
 ///
-/// Git dependencies go to [`test_cache`], never the user's own cache.
+/// Git dependencies go to [`test_cache`], never the user's own cache, and the
+/// user's own components aren't seen.
 pub fn comline_cmd() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_comline"));
     command.env("COMLINE_CACHE", test_cache());
+    command.env(
+        "COMLINE_COMPONENTS",
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join("comline-components"),
+    );
     command
 }
 
