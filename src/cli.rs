@@ -474,8 +474,8 @@ package on this machine: `COMLINE_COMPONENTS` when it's set, else \
 `comline/components` in the platform's data directory (`~/.local/share` on Linux, \
 `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows).
 
-Comline's own, once installed, take the place of the built-in ones, unless those \
-are newer. Anyone else's are used where `comline.toml` names them, like \
+Comline's own generators are used wherever none is named; no generator is built in. \
+Anyone else's are used where `comline.toml` names them, like \
 `generator = { name = \"acme/go\" }`, or for a language Comline has no generator for.
 
 Examples:
@@ -563,15 +563,15 @@ Examples:
         shell: Shell,
     },
 
-    /// Print every language#version this build can generate, to stdout
+    /// Print every language#version the installed generators can generate, to stdout
     #[command(long_about = "\
-Print one line per generator this binary of `comline` was compiled with: \
+Print one line per language that an installed generator can generate: \
 its `language#version` token, the syntax `config.idp`'s \
 `code_generation.languages` expects, then in parentheses the versions it \
 handles. A `comline.toml` target's `language` and `lang_version` take the \
 same values. The version in the token is the lowest; a declared version is a \
 minimum, so any later one it handles works too. Ignores `--path`: this \
-reflects the build, not any particular package.
+reflects what's installed, not any particular package.
 
 With `--features`, also what each generator implements, feature by feature: \
 supported, partial, ignored (generated without it) or unsupported (refused), \

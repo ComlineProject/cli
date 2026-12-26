@@ -215,3 +215,15 @@ fn the_old_root_commands_are_gone() {
             .stderr(predicate::str::contains("unrecognized subcommand"));
     }
 }
+
+#[test]
+fn targets_with_no_generator_says_how_to_get_one() {
+    let temp = tempfile::tempdir().unwrap();
+    comline_cmd()
+        .env("COMLINE_COMPONENTS", temp.path().join("none"))
+        .arg("targets")
+        .assert()
+        .success()
+        .stdout("")
+        .stderr(predicate::str::contains("comline component add"));
+}

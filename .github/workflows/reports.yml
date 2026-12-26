@@ -110,7 +110,7 @@ jobs:
       - uses: Kinflou/langsframew/.github/actions/report-rust-compile@2637d7d2365be4631e1484ae30772f10634b81e9 # v0.7.0
         with:
           output: reports/cli-no-wasm.compile.json
-          args: --workspace --release --no-default-features --features gen-rust,gen-typescript
+          args: --workspace --release --no-default-features
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: report-compile

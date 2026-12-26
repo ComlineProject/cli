@@ -252,24 +252,16 @@ pub fn in_project(temp: &Path, args: &[&str]) -> Command {
 }
 
 #[test]
-fn comlines_installed_generator_is_the_default_and_writes_the_same() {
+fn comlines_installed_generator_is_the_default() {
     let temp = tempfile::tempdir().unwrap();
     let temp = temp.path();
     let project = fixture_project(temp);
-    in_project(temp, &["generation"])
-        .assert()
-        .success()
-        .stderr(contains("installed generator").not());
-    let builtin = tree(&project.join("generated"));
-    assert!(!builtin.is_empty());
-    fs::remove_dir_all(project.join("generated")).unwrap();
-
     add(temp, "real", "comline/rust");
     in_project(temp, &["generation"])
         .assert()
         .success()
         .stderr(contains("rust: installed generator comline/rust 0.1.0"));
-    assert!(builtin == tree(&project.join("generated")));
+    assert!(!tree(&project.join("generated")).is_empty());
     in_project(temp, &["config", "show"])
         .assert()
         .success()
@@ -284,10 +276,11 @@ fn another_generator_runs_only_when_it_is_named() {
     let project = fixture_project(temp);
     let api = project.join("generated/rust/api.rs");
     add(temp, "hostile", "acme/plain");
+    add(temp, "real", "comline/rust");
     in_project(temp, &["generation"])
         .assert()
         .success()
-        .stderr(contains("installed generator").not());
+        .stderr(contains("installed generator comline/rust"));
     assert_ne!(fs::read(&api).unwrap(), b"x");
 
     let name = |generator: &str| {

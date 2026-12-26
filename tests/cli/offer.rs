@@ -118,8 +118,6 @@ mod on_a_terminal {
         assert!(output.contains("Without a network"), "{output}");
     }
 
-    /// As it is for every package once no generator is built in.
-    #[cfg(not(feature = "gen-rust"))]
     #[test]
     fn a_package_that_declares_rust_is_enough() {
         let temp = tempfile::tempdir().unwrap();
@@ -157,7 +155,6 @@ mod on_a_terminal {
 }
 
 /// The same without a terminal, as in CI.
-#[cfg(not(feature = "gen-rust"))]
 #[test]
 fn a_package_that_declares_rust_does_not_build_without_it() {
     let temp = tempfile::tempdir().unwrap();

@@ -1,11 +1,10 @@
-//! `comline targets` — print every `language#version` this build of
-//! `comline` can generate, to stdout: each generator's floor, then the
-//! versions it handles and has verified. With `--features`, what each of them
-//! supports, and from which version.
+//! `comline targets` — print every `language#version` the installed generators
+//! can generate, to stdout: each generator's floor, then the versions it
+//! handles and has verified. With `--features`, what each of them supports, and
+//! from which version.
 //!
-//! Reflects how this binary was compiled (which `gen-<lang>` Cargo features
-//! were on), not any particular package — ignores `--path` entirely, same as
-//! `completions`.
+//! Reflects what's installed on this machine, not any particular package —
+//! ignores `--path` entirely, same as `completions`.
 
 use std::io::Write as _;
 
@@ -15,6 +14,7 @@ use miette::{IntoDiagnostic, Result};
 use serde_json::{json, Map, Value};
 
 use crate::components;
+use crate::ui;
 
 pub fn run(with_features: bool, json: bool) -> Result<()> {
     let registry = components::generators();
@@ -43,6 +43,9 @@ pub fn run(with_features: bool, json: bool) -> Result<()> {
         return Ok(());
     }
 
+    if registry.targets().is_empty() {
+        ui::note("No generators are installed: get one with `comline component add comline/rust`");
+    }
     for t in registry.targets() {
         // `name#floor` first: the token `config.idp` takes, so anything
         // reading the first word keeps working. Then the range.

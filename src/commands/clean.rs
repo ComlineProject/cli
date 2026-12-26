@@ -133,6 +133,11 @@ fn generated_files_for(located: Located, target: Option<&str>) -> Result<Vec<Pat
         // case; a multi-version tree lives under a dedicated `out` dir and is
         // removed by the branch above.
         let Some((_, ext)) = registry.find(&t.language, &t.lang_version) else {
+            ui::warn(format!(
+                "left the generated {0} files where they are: which ones they are takes its \
+                 generator, and none is installed for `{0}#{1}`",
+                t.language, t.lang_version
+            ));
             continue;
         };
         for schema_ctx in &context.schema_contexts {

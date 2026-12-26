@@ -17,8 +17,9 @@ use crate::util::*;
 
 /// The fixture generators' build directories: (native, wasm32-wasip1).
 pub fn built() -> &'static (PathBuf, PathBuf) {
-    static BUILT: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
-    BUILT.get_or_init(|| {
+    // A failure is kept too: every test needs these, and none should retry.
+    static BUILT: OnceLock<Option<(PathBuf, PathBuf)>> = OnceLock::new();
+    let built = BUILT.get_or_init(|| {
         let manifest =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/generators/Cargo.toml");
         let target_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("generators");
@@ -33,17 +34,19 @@ pub fn built() -> &'static (PathBuf, PathBuf) {
             if let Some(target) = target {
                 build.args(["--target", target]);
             }
-            let status = build.status().expect("cargo runs");
-            assert!(
-                status.success(),
-                "building the fixture generators ({target:?}) failed"
-            );
+            if !build.status().expect("cargo runs").success() {
+                return None;
+            }
         }
-        (
+        Some((
             target_dir.join("release"),
             target_dir.join("wasm32-wasip1/release"),
-        )
-    })
+        ))
+    });
+    built.as_ref().expect(
+        "the fixture generators build: they need `rustup target add wasm32-wasip1`, for the \
+         toolchain in use",
+    )
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -88,8 +91,8 @@ pub fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     out
 }
 
-/// The built-in Rust generator's output for the fixture, in `mode`.
-fn builtin_output(mode: &str) -> Vec<(PathBuf, Vec<u8>)> {
+/// The installed Rust generator's output for the fixture, in `mode`.
+fn installed_output(mode: &str) -> Vec<(PathBuf, Vec<u8>)> {
     let temp = tempfile::tempdir().unwrap();
     let project = fixture_project(temp.path());
     comline_cmd()
@@ -100,7 +103,7 @@ fn builtin_output(mode: &str) -> Vec<(PathBuf, Vec<u8>)> {
     tree(&project.join("generated"))
 }
 
-fn matches_builtin(kind: Kind) {
+fn matches_installed(kind: Kind) {
     for mode in ["code", "lib"] {
         let temp = tempfile::tempdir().unwrap();
         let project = fixture_project(temp.path());
@@ -119,21 +122,21 @@ fn matches_builtin(kind: Kind) {
         let external = tree(&project.join("generated"));
         assert!(!external.is_empty());
         assert!(
-            external == builtin_output(mode),
-            "{kind:?} {mode}: the external output differs from the built-in's"
+            external == installed_output(mode),
+            "{kind:?} {mode}: the external output differs from the installed one's"
         );
     }
 }
 
 #[cfg(feature = "gen-wasm")]
 #[test]
-fn a_wasm_generator_writes_what_the_builtin_does() {
-    matches_builtin(Kind::Wasm);
+fn a_wasm_generator_writes_what_the_installed_one_does() {
+    matches_installed(Kind::Wasm);
 }
 
 #[test]
-fn a_native_generator_writes_what_the_builtin_does() {
-    matches_builtin(Kind::Native);
+fn a_native_generator_writes_what_the_installed_one_does() {
+    matches_installed(Kind::Native);
 }
 
 /// Runs hostile generator `mode` as `kind`, expecting a failure whose
