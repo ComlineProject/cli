@@ -1,14 +1,14 @@
 {
-  "commit": "f9a280f7160c777d9ac59c4b21252dcf2457d061",
+  "commit": "cd198baa7566ff6da3955d60e91d06f4ad4b4ffd",
   "format": 1,
   "profile": "release",
-  "run": "https://github.com/ComlineProject/cli/actions/runs/51945615208",
+  "run": "https://github.com/ComlineProject/cli/actions/runs/51948468209",
   "runner": "github-hosted",
   "toolchain": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
-  "total_seconds": 181.23,
+  "total_seconds": 201.5,
   "units": {
     "comline": {
-      "seconds": 16.13
+      "seconds": 18.98
     }
   }
 }
