@@ -132,6 +132,20 @@ pub enum CliError {
     )]
     ReleaseConfirmationRequired { what: &'static str },
 
+    /// One of Comline's own components, which could be installed and isn't.
+    #[error("{why}")]
+    #[diagnostic(help(
+        "install it with `comline component add {name}{version}`, or run this in a terminal to be \
+         asked. Without a network, carry its archive over from {repository}/releases and add that"
+    ))]
+    ComponentMissing {
+        why: String,
+        name: String,
+        /// ` --version <version>`, when one is asked for.
+        version: String,
+        repository: String,
+    },
+
     #[error(
         "refusing to install `{name}` {version} without confirmation: it isn't one of Comline's \
          own, and comes from {repository}"
@@ -215,6 +229,7 @@ pub fn exit_code_for(report: &miette::Report) -> i32 {
         Some(CliError::AcceptanceRequired { .. }) => EXIT_PRECONDITION,
         Some(CliError::ReleaseConfirmationRequired { .. }) => EXIT_PRECONDITION,
         Some(CliError::ComponentConfirmationRequired { .. }) => EXIT_PRECONDITION,
+        Some(CliError::ComponentMissing { .. }) => EXIT_PRECONDITION,
         None => EXIT_FAILURE,
     }
 }

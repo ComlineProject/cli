@@ -6,6 +6,7 @@ mod components;
 mod error;
 mod external;
 mod history;
+mod offer;
 mod release;
 mod ui;
 mod watch;

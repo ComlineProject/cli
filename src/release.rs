@@ -66,7 +66,7 @@ impl Source {
     /// what the user says, `from`, for anyone else's.
     pub fn of(name: &Name, from: Option<&str>) -> Result<Self> {
         let own = name.as_str().strip_prefix("comline/");
-        let own = own.map(|short| format!("https://github.com/ComlineProject/comline-{short}"));
+        let own = own.map(|short| format!("{}/comline-{short}", own_repositories()));
         let repository = match (&own, from) {
             (_, Some(from)) => repository(from)?,
             (Some(own), None) => own.clone(),
@@ -334,6 +334,18 @@ fn tagged(listing: &str) -> Vec<Version> {
         .filter_map(|line| line.split_once("refs/tags/")?.1.strip_prefix(TAG))
         .filter_map(|version| Version::parse(version).ok())
         .collect()
+}
+
+/// Where Comline's own repositories are. The tests have them on this machine:
+/// a debug build can be told so, and a released one can't, since it's what
+/// makes a component Comline's own.
+fn own_repositories() -> String {
+    let told = if cfg!(debug_assertions) {
+        std::env::var("COMLINE_TEST_REPOSITORIES").ok()
+    } else {
+        None
+    };
+    told.unwrap_or_else(|| "https://github.com/ComlineProject".to_string())
 }
 
 /// A repository's address as it's used here: `https`, with a host and a path.

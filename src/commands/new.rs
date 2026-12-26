@@ -7,6 +7,7 @@ use std::process::Command;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::components;
+use crate::offer;
 use crate::ui;
 
 const GREETING_IDS: &str = "\
@@ -83,6 +84,7 @@ pub fn run(work_dir: &Path, name: &str, git: bool) -> Result<()> {
         .into_diagnostic()
         .wrap_err("failed to create package directories")?;
 
+    offer_generator();
     write(&root.join("config.idp"), &config_idp(&package))?;
     write(&root.join("comline.toml"), COMLINE_TOML)?;
     write(&root.join("src/greeting.ids"), GREETING_IDS)?;
@@ -137,6 +139,7 @@ pub fn init(work_dir: &Path, name: Option<&str>, git: bool) -> Result<()> {
         ));
     }
 
+    offer_generator();
     write(&work_dir.join("config.idp"), &config_idp(&package))?;
     if work_dir.join("src").exists() {
         ui::detail("left src/ as it is");
@@ -184,6 +187,19 @@ fn package_ident(name: &str) -> String {
         ident.insert(0, '_');
     }
     ident
+}
+
+/// A first generator, for a machine that has none: the package can be made
+/// without one, and says how to get it.
+fn offer_generator() {
+    if components::generators().targets().is_empty() {
+        if let Err(e) = offer::for_language("rust") {
+            ui::note(offer::sentence(&e.to_string()));
+            if let Some(help) = e.help() {
+                ui::detail(help.to_string());
+            }
+        }
+    }
 }
 
 /// The language a new package declares: Rust at its generator's floor, the

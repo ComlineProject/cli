@@ -24,6 +24,7 @@ use crate::changes;
 use crate::commands::{core_err, ensure_package, store};
 use crate::components;
 use crate::error;
+use crate::offer;
 use crate::ui;
 use crate::watch;
 
@@ -126,13 +127,25 @@ fn build_once(work_dir: &Path, offer_migration: bool) -> Result<()> {
     }
     let diverged = diverged_heads(work_dir);
     let spinner = ui::spinner("compiling schemas");
-    let registry = components::generators();
     let mut target_warnings = Vec::new();
+    let mut missing = None;
     let result = build::build_with(work_dir, |context| {
-        target_warnings = check_declared(context, &registry)?;
+        let config = context.config_frozen.as_deref().unwrap_or_default();
+        for declared in targets::declared(config) {
+            // A question isn't asked over a spinner.
+            let ready = spinner.suspend(|| offer::for_language(&declared.language));
+            if let Err(e) = ready {
+                missing = Some(e);
+                eyre::bail!("a generator is missing");
+            }
+        }
+        target_warnings = check_declared(context, &components::generators())?;
         Ok(())
     });
     ui::finish_spinner(spinner);
+    if let Some(missing) = missing {
+        return Err(missing);
+    }
 
     let result = match result {
         Ok(result) => result,

@@ -32,7 +32,7 @@ use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::locate;
 use crate::external::External;
-use crate::{components, error, ui, watch};
+use crate::{components, error, offer, ui, watch};
 
 /// The generator registry, composed from the per-language `comline-codegen-*`
 /// crates this CLI was built with — one `register()` per crate, each behind its
@@ -223,6 +223,11 @@ impl Host for CliHost {
         language: &str,
         builtin: Option<&str>,
     ) -> Result<Option<Program>> {
+        let found = components::default_generator(language, builtin)?;
+        if found.is_some() || builtin.is_some() {
+            return Ok(found);
+        }
+        offer::for_language(language)?;
         components::default_generator(language, builtin)
     }
 

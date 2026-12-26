@@ -17,14 +17,14 @@ use crate::component::{component, listed, wasm, with_section};
 const BIN: &str = "comline-gen-rust";
 
 /// A repository's releases, over HTTP for as long as the tests run.
-struct Repository {
+pub struct Repository {
     address: String,
     files: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
     asked: Arc<Mutex<Vec<String>>>,
 }
 
 impl Repository {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let files = Arc::new(Mutex::new(BTreeMap::<String, Vec<u8>>::new()));
@@ -71,6 +71,11 @@ impl Repository {
         self.files.lock().unwrap().insert(path, contents);
     }
 
+    /// The address its owner's repositories are under.
+    pub fn owner(&self) -> &str {
+        self.address.strip_suffix("/comline-rust").unwrap()
+    }
+
     /// Tags `version`, as `git` lists a repository's tags.
     fn tag(&self, version: &str) {
         let mut files = self.files.lock().unwrap();
@@ -86,13 +91,13 @@ impl Repository {
     }
 
     /// How often a file with this end was asked for.
-    fn asked_for(&self, end: &str) -> usize {
+    pub fn asked_for(&self, end: &str) -> usize {
         let asked = self.asked.lock().unwrap();
         asked.iter().filter(|path| path.ends_with(end)).count()
     }
 
     /// Tags and publishes a generator as `version`, and returns its `.json`.
-    fn release(&self, built: &Built, version: &str) -> Value {
+    pub fn release(&self, built: &Built, version: &str) -> Value {
         let mut release = built.manifest.clone();
         release["version"] = json!(version);
         release["archives"] = json!({
@@ -110,14 +115,14 @@ impl Repository {
 
 /// What the release workflow makes of the fixture generator, which states
 /// version 0.1.0.
-struct Built {
+pub struct Built {
     manifest: Value,
     archive: Vec<u8>,
     symbols: Vec<u8>,
 }
 
 impl Built {
-    fn new(temp: &Path, name: &str) -> Self {
+    pub fn new(temp: &Path, name: &str) -> Self {
         let temp = temp.join("build");
         fs::create_dir(&temp).unwrap();
         let generator = wasm(&temp, "real");

@@ -28,6 +28,8 @@ mod global;
 mod inspect;
 mod list;
 mod new;
+#[cfg(feature = "gen-wasm")]
+mod offer;
 mod pin;
 mod release;
 mod remove;
