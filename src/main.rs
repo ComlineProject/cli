@@ -6,6 +6,7 @@ mod components;
 mod error;
 mod external;
 mod history;
+mod release;
 mod ui;
 mod watch;
 
@@ -247,10 +248,20 @@ fn run(cli: Cli) -> Result<()> {
         },
         Commands::Component { command } => match command {
             ComponentCommand::Add {
-                file,
+                component,
+                version,
+                from,
+                hash,
                 name,
                 symbols,
-            } => commands::component::add(&file, &name, symbols.as_deref()),
+            } => commands::component::add(commands::component::Add {
+                component,
+                version,
+                from,
+                hash,
+                name,
+                symbols,
+            }),
             ComponentCommand::List { json } => commands::component::list(json),
             ComponentCommand::Remove { name, version } => {
                 commands::component::remove(&name, version.as_deref())

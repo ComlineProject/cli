@@ -6,27 +6,219 @@
 //! a native executable is refused before anything runs.
 
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use comline_codegen::protocol::{check_description, Description};
-use comline_components::{Digest, Installed, Listing, Name, New};
+use comline_components::{Digest, Installed, Listing, Manifest, Name, New};
 use miette::{miette, IntoDiagnostic, Result, WrapErr};
+use semver::Version;
 use serde_json::json;
 
+use crate::bounds_migration::interactive;
+use crate::commands::store::ask;
 use crate::components::store;
+use crate::error::CliError;
 use crate::external::{External, DEFAULT_TIMEOUT};
+use crate::release::{shown_size, Archived, Release, Source};
 use crate::ui;
 
 /// Characters of a hash shown in the list, after `blake3:`.
 const SHORT_HASH: usize = 12;
 
-/// `comline component add <file> --name <name> [--symbols <file>]`.
-pub fn add(file: &Path, name: &str, symbols: Option<&Path>) -> Result<()> {
-    let name = parse_name(name)?;
-    let wasm = read(file)?;
-    // Before anything else, so that a failure here installs nothing.
-    let symbols = symbols.map(read).transpose()?;
+/// What `comline component add` is given.
+pub struct Add {
+    pub component: String,
+    pub version: Option<String>,
+    pub from: Option<String>,
+    pub hash: Option<String>,
+    pub name: Option<String>,
+    /// `--symbols`, with a file or alone.
+    pub symbols: Option<Option<PathBuf>>,
+}
 
+/// A component to install, wherever it comes from.
+struct Ready {
+    name: Name,
+    wasm: Vec<u8>,
+    /// What its release says it is.
+    stated: Option<Manifest>,
+    symbols: Option<Vec<u8>>,
+}
+
+/// `comline component add <name|file>`.
+pub fn add(add: Add) -> Result<()> {
+    // No file of a component is called like one: a name has no extension.
+    match add.component.parse::<Name>() {
+        Ok(name) if !Path::new(&add.component).is_file() => add_released(&name, &add),
+        _ => add_file(&add),
+    }
+}
+
+/// Installs a release of `name`.
+fn add_released(name: &Name, add: &Add) -> Result<()> {
+    if add.name.is_some() || matches!(add.symbols, Some(Some(_))) {
+        return Err(miette!(
+            help = "a file is a path, like `./go.wasm`. Without a file, `--symbols` downloads them",
+            "`--name` and a file for `--symbols` are for a component installed from a file"
+        ));
+    }
+    let version = add.version.as_deref().map(Version::parse).transpose();
+    let version = version.map_err(|e| miette!("`--version` isn't a version: {e}"))?;
+    let expected = expected(add)?;
+
+    let source = Source::of(name, add.from.as_deref())?;
+    let looking = ui::spinner(format!("looking for {name} in {source}"));
+    let release = source.release(version.as_ref());
+    ui::finish_spinner(looking);
+    let release = release?;
+    let manifest = &release.manifest;
+    if let Some(newer) = &release.passed_over {
+        ui::note(format!("not the newest: this comline can't use {newer}"));
+    }
+
+    let store = store()?;
+    let found = store.find(name, Some(&manifest.version));
+    let installed = found.filter(|c| c.manifest.hash == manifest.hash && c.wasm().is_ok());
+    check_expected(expected.as_ref(), &manifest.hash)?;
+    if installed.is_none()
+        && !source.official
+        && expected.is_none()
+        && !accepted(&source, &release)?
+    {
+        ui::note("Cancelled: nothing was installed");
+        return Ok(());
+    }
+
+    let downloading = |what: &str, size: String| {
+        ui::spinner(format!(
+            "downloading {name} {}{what}{size}",
+            manifest.version
+        ))
+    };
+    let wasm = match &installed {
+        Some(installed) => installed.wasm().map_err(report)?,
+        None => {
+            let shown = downloading("", format!(" ({})", shown_size(release.size())));
+            let wasm = release.component();
+            ui::finish_spinner(shown);
+            wasm?
+        }
+    };
+    let symbols = match add.symbols {
+        Some(_) if !installed.as_ref().is_some_and(Installed::has_symbols) => {
+            let shown = downloading("'s debug symbols", String::new());
+            let symbols = release.symbols();
+            ui::finish_spinner(shown);
+            Some(symbols?)
+        }
+        _ => None,
+    };
+    install(Ready {
+        name: name.clone(),
+        wasm,
+        stated: Some(release.manifest),
+        symbols,
+    })
+}
+
+/// Installs a release's archive, or a `.wasm`.
+fn add_file(add: &Add) -> Result<()> {
+    if add.version.is_some() || add.from.is_some() {
+        return Err(miette!(
+            help = "a component's name is `<owner>/<name>`, like `comline/rust`",
+            "`--version` and `--from` are for a component installed by its name, and `{}` isn't one",
+            add.component
+        ));
+    }
+    let (wasm, stated) = unpacked(Path::new(&add.component))?;
+    // Before anything else, so that a failure here installs nothing.
+    let symbols = match &add.symbols {
+        None => None,
+        Some(Some(file)) => Some(unpacked(file)?.0),
+        Some(None) => {
+            return Err(miette!(
+                "`--symbols` needs the file they're in: `--symbols <file>`"
+            ))
+        }
+    };
+    check_expected(expected(add)?.as_ref(), &Digest::of(&wasm))?;
+    let name = match (&add.name, &stated) {
+        (Some(name), _) => parse_name(name)?,
+        (None, Some(stated)) => stated.name.clone(),
+        (None, None) => {
+            return Err(miette!(
+                help = "a release's archive has its name in it",
+                "`{}` needs a name: `--name <owner>/<name>`",
+                add.component
+            ))
+        }
+    };
+    install(Ready {
+        name,
+        wasm,
+        stated,
+        symbols,
+    })
+}
+
+/// The `.wasm` in `file`, alone or in a release's archive, and what the archive
+/// says it is.
+fn unpacked(file: &Path) -> Result<(Vec<u8>, Option<Manifest>)> {
+    let bytes = read(file)?;
+    if !Archived::is(&bytes) {
+        return Ok((bytes, None));
+    }
+    let archived = Archived::read(&bytes).map_err(|e| miette!("`{}`: {e}", file.display()))?;
+    Ok((archived.wasm, archived.manifest))
+}
+
+fn expected(add: &Add) -> Result<Option<Digest>> {
+    let hash = add.hash.as_deref().map(str::parse).transpose();
+    hash.map_err(|e: String| miette!("{e}"))
+}
+
+fn check_expected(expected: Option<&Digest>, found: &Digest) -> Result<()> {
+    match expected {
+        Some(expected) if expected != found => Err(miette!(
+            "its hash is {found}, not the {expected} that `--hash` asks for"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Whether the user accepts a component that isn't Comline's own, as exactly
+/// the file this release says.
+fn accepted(source: &Source, release: &Release) -> Result<bool> {
+    let manifest = &release.manifest;
+    if !interactive() {
+        return Err(CliError::ComponentConfirmationRequired {
+            name: manifest.name.to_string(),
+            version: manifest.version.to_string(),
+            repository: source.to_string(),
+            hash: manifest.hash.to_string(),
+        }
+        .into());
+    }
+    ui::warn(format!(
+        "`{}` {} isn't one of Comline's own, and nobody checked it",
+        manifest.name, manifest.version
+    ));
+    ui::detail(format!("from {source}"));
+    ui::detail(manifest.hash.to_string());
+    ui::detail(offers(&manifest.description));
+    ui::detail("it runs in a sandbox, but the code it generates runs in your programs");
+    let question = format!("Install it ({})?", shown_size(release.size()));
+    let stdin = std::io::stdin();
+    ask(&mut stdin.lock(), &mut std::io::stderr(), &question)
+}
+
+fn install(ready: Ready) -> Result<()> {
+    let Ready {
+        name,
+        wasm,
+        stated,
+        symbols,
+    } = ready;
     let store = store()?;
     let hash = Digest::of(&wasm);
     let before = store.list();
@@ -34,13 +226,26 @@ pub fn add(file: &Path, name: &str, symbols: Option<&Path>) -> Result<()> {
 
     // The bytes just read are what runs, what's asked and what's installed.
     let description = External::wasm(name.as_str(), &wasm, DEFAULT_TIMEOUT)?.describe()?;
+    if let Some(stated) = &stated {
+        let versions = description.languages.iter().map(|l| &l.version);
+        let versions = versions.chain(description.renderers.iter().map(|r| &r.version));
+        let version = stated.version.to_string();
+        if stated.hash != hash
+            || stated.description != description
+            || !versions.into_iter().all(|v| *v == version)
+        {
+            return Err(miette!(
+                "`{name}` isn't what its release says it is, so it wasn't installed"
+            ));
+        }
+    }
     let installed = store
         .install(New {
             name,
             wasm: &wasm,
             description,
-            symbols: None,
-            source: None,
+            symbols: stated.as_ref().and_then(|s| s.symbols),
+            source: stated.as_ref().and_then(|s| s.source),
         })
         .map_err(report)?;
     let title = title(&installed);
@@ -58,7 +263,7 @@ pub fn add(file: &Path, name: &str, symbols: Option<&Path>) -> Result<()> {
             .map_err(|e| miette!(help = "the component itself is installed", "{e}"))?;
         ui::detail("with its debug symbols");
     } else if !installed.has_symbols() {
-        ui::note("  no debug symbols: add it again with `--symbols <file>` to install them");
+        ui::note("  no debug symbols: add it again with `--symbols` to install them");
     }
     Ok(())
 }

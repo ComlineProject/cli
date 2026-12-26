@@ -984,26 +984,50 @@ so this asks nothing. The directory `COMLINE_CACHE` names is left in place.")]
 /// `comline component <subcommand>`.
 #[derive(Debug, clap::Subcommand)]
 pub enum ComponentCommand {
-    /// Install a component from a `.wasm` file
+    /// Install a component: download it by name, or take it from a file
     #[command(long_about = "\
-Install a component from a `.wasm` file. It is run once, with no access to files, \
-the environment or the network, to ask what it is and which version. Only a `.wasm` \
-can be a component.
+Install a component. By name, like `comline/rust`, the newest release this comline \
+can use is downloaded and checked against its hash. Comline's own come from its \
+repositories. For anyone else's, `--from` says which repository, and you're asked \
+before it's downloaded.
 
-Adding a file again changes nothing, or repairs it if its copy was damaged. Another \
-file with the same name and version is refused until the installed one is removed.")]
+From a file, it's a release's archive or a `.wasm`.
+
+Either way it is run once, with no access to files, the environment or the network, \
+to ask what it is and which version. Only a `.wasm` can be a component.
+
+Adding one again changes nothing, or repairs it if its copy was damaged. Another \
+file with the same name and version is refused until the installed one is removed.
+
+Examples:
+  comline component add comline/rust
+  comline component add comline/rust --version 0.1.0 --symbols
+  comline component add acme/go --from https://github.com/acme/comline-go
+  comline component add comline-gen-rust.tar.gz --symbols comline-gen-rust-symbols.tar.gz")]
     Add {
-        /// The component's `.wasm`
-        #[arg(value_name = "FILE")]
-        file: PathBuf,
+        /// Its name, like `comline/rust`, or a file: a release's archive or a `.wasm`
+        #[arg(value_name = "NAME|FILE")]
+        component: String,
 
-        /// What to call it: `<owner>/<name>`, like `comline/rust`
+        /// Exactly this version, not the newest
+        #[arg(long, value_name = "VERSION")]
+        version: Option<String>,
+
+        /// The repository that releases it, when it isn't one of Comline's own
+        #[arg(long, value_name = "URL")]
+        from: Option<String>,
+
+        /// Install it only if this is its hash (`blake3:…`). Nothing is asked then
+        #[arg(long, value_name = "HASH")]
+        hash: Option<String>,
+
+        /// What to call it, for a `.wasm`: `<owner>/<name>`. An archive says its own name
         #[arg(long, value_name = "OWNER/NAME")]
-        name: String,
+        name: Option<String>,
 
-        /// Its debug symbols: the same build's `.wasm`, before it was stripped
-        #[arg(long, value_name = "FILE")]
-        symbols: Option<PathBuf>,
+        /// Its debug symbols too: downloaded with it, or for a file, the file they're in
+        #[arg(long, value_name = "FILE", num_args = 0..=1)]
+        symbols: Option<Option<PathBuf>>,
     },
 
     /// List the installed components

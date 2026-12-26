@@ -86,6 +86,15 @@ wasmi = { version = "=2.0.6", optional = true, default-features = false, feature
 semver = "1"
 # The random numbers such a generator asks for.
 getrandom = { version = "0.4", optional = true }
+# `comline component add <name>` downloads a release (src/release.rs). `ring` in
+# place of rustls' default crypto, and the system's certificates in place of
+# bundled ones: 1 MB of the compressed binary instead of 1.7.
+ureq = { version = "3.6", optional = true, default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = { version = "0.8", optional = true }
+# The archives of a release.
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
 
 [features]
 # Which language generators are compiled in. Drop one to shed its whole
@@ -96,7 +105,8 @@ gen-rust = ["dep:comline-codegen-rust"]
 gen-typescript = ["dep:comline-codegen-typescript"]
 # Running `.wasm` generators in wasmi. Without it, a `generator` path
 # to a `.wasm` is an error naming the feature; native executables still run.
-gen-wasm = ["dep:wasmi", "dep:getrandom"]
+# So does downloading them, since installing one runs it once.
+gen-wasm = ["dep:wasmi", "dep:getrandom", "dep:ureq", "dep:rustls", "dep:rustls-native-certs"]
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

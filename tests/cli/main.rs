@@ -14,6 +14,8 @@ mod check;
 mod clean;
 #[cfg(feature = "gen-wasm")]
 mod component;
+#[cfg(feature = "gen-wasm")]
+mod component_download;
 mod conformance;
 mod consumer;
 mod diff;
