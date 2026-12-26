@@ -23,7 +23,8 @@ pub fn comline_cmd() -> Command {
 }
 
 /// The record of what's trusted (`COMLINE_TRUST`) for every `comline` run under
-/// test, unless it names another. There's none, so nothing is.
+/// test, unless it names another: the generators in [`test_components`], which
+/// have the names of Comline's own and come from files.
 pub fn test_trust() -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).join("comline-trust.json")
 }
@@ -38,6 +39,7 @@ pub fn test_components() -> &'static Path {
         if store.exists() {
             fs::remove_dir_all(&store).unwrap();
         }
+        let _ = fs::remove_file(test_trust());
         #[cfg(feature = "gen-wasm")]
         for (bin, name) in [
             ("real", "comline/rust"),
@@ -49,9 +51,31 @@ pub fn test_components() -> &'static Path {
                 .arg(crate::external::built().1.join(format!("{bin}.wasm")))
                 .assert()
                 .success();
+            trust(&store, &test_trust(), name);
         }
         store
     })
+}
+
+/// Trusts the component `name` in `store`, in the record `trust`.
+#[cfg(feature = "gen-wasm")]
+pub fn trust(store: &Path, trust: &Path, name: &str) {
+    let comline = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_comline"));
+        command
+            .env("COMLINE_COMPONENTS", store)
+            .env("COMLINE_TRUST", trust)
+            .arg("component")
+            .args(args);
+        command
+    };
+    let listed = comline(&["list", "--json"]).output().unwrap().stdout;
+    let listed: serde_json::Value = serde_json::from_slice(&listed).unwrap();
+    let components = listed["components"].as_array().unwrap();
+    let this = components.iter().find(|c| c["name"] == name).unwrap();
+    comline(&["trust", name, "--hash", this["hash"].as_str().unwrap()])
+        .assert()
+        .success();
 }
 
 /// The shared cache (`COMLINE_CACHE`) every `comline` run under test fetches

@@ -210,28 +210,19 @@ fn the_newest_published_release_is_downloaded() {
 
     let from = ["add", "acme/rust", "--from", &repository.address];
     let add = |more: &[&str]| component(temp, &[&from[..], more].concat());
-    // It isn't Comline's own, and there's nobody to ask.
     add(&[])
-        .assert()
-        .code(2)
-        .stderr(contains("it isn't one of Comline's own"))
-        .stderr(contains(format!("--hash {}", built.hash())));
-    assert_eq!(repository.asked_for(".tar.gz"), 0, "nothing was downloaded");
-    assert!(!temp.join("components").exists());
-
-    let accepted = ["--hash", built.hash()];
-    add(&accepted)
         .assert()
         .success()
         .stderr(contains("this comline can't use 0.4.0"))
         .stderr(contains("Installed acme/rust 0.1.0"))
-        .stderr(contains("no debug symbols"));
+        .stderr(contains("no debug symbols"))
+        .stderr(contains("`acme/rust` is unsafe"));
     let one = &listed(temp)["components"][0];
     assert_eq!(one["hash"], built.manifest["hash"]);
     assert_eq!(one["symbols"], built.manifest["symbols"]);
     assert_eq!(one["symbols_installed"], false);
 
-    // Its symbols alone, and no question about what's installed already.
+    // Its symbols alone.
     add(&["--symbols"])
         .assert()
         .success()
@@ -378,13 +369,9 @@ fn an_update_installs_the_newest_release_beside_the_old_one() {
         .success()
         .stderr(contains("acme/rust 0.1.0 is the newest"));
 
-    // Where it comes from is known, and it's still not Comline's own.
     repository.release(&new, "0.2.0");
-    component(temp, &["update"])
-        .assert()
-        .code(2)
-        .stderr(contains("it isn't one of Comline's own"))
-        .stderr(contains(new.hash()));
+    let trust = ["trust", "acme/rust", "--hash", old.hash()];
+    component(temp, &trust).assert().success();
     let other = component(temp, &["update", "acme/rust", "--hash", old.hash()]);
     { other }.assert().failure().stderr(contains(new.hash()));
     assert_eq!(installed(temp), ["acme/rust 0.1.0"]);
@@ -394,15 +381,19 @@ fn an_update_installs_the_newest_release_beside_the_old_one() {
         .success()
         .stderr(contains("Installed acme/rust 0.2.0"))
         .stderr(contains("with its debug symbols"))
-        .stderr(contains("remove acme/rust --version 0.1.0"));
+        .stderr(contains("remove acme/rust --version 0.1.0"))
+        .stderr(contains("`acme/rust` is unsafe"));
     assert_eq!(installed(temp), ["acme/rust 0.2.0", "acme/rust 0.1.0"]);
+    let trust: Vec<_> = (0..2)
+        .map(|i| listed(temp)["components"][i]["trust"].clone())
+        .collect();
+    assert_eq!(trust, ["unsafe", "trusted"], "one version is trusted");
     component(temp, &["update"])
         .assert()
         .success()
         .stderr(contains("acme/rust 0.2.0 is the newest"));
 }
 
-/// Comline's own is updated without a question, whatever happens to the others.
 #[test]
 fn an_update_goes_on_past_what_it_cannot_update() {
     let temp = tempfile::tempdir().unwrap();
@@ -427,7 +418,12 @@ fn an_update_goes_on_past_what_it_cannot_update() {
     let add = ["add", "acme/rust", "--from", &acme.address, "--hash"];
     let add = [&add[..], &[theirs.hash()]].concat();
     component(temp, &add).assert().success();
-    acme.release(&Built::at(temp, "acme/rust", "0.2.0"), "0.2.0");
+    // A release that isn't what its `.json` says.
+    let mut wrong = theirs.manifest.clone();
+    wrong["version"] = json!("0.3.0");
+    wrong["archives"] = json!({ "component": { "file": "../x", "size": 1 } });
+    acme.tag("0.3.0");
+    acme.publish("0.3.0", &format!("{BIN}.json"), encoded(&wrong));
 
     // From files: Comline's own is found all the same, anyone else's isn't.
     for name in ["acme/filed", "comline/rust"] {
@@ -440,9 +436,9 @@ fn an_update_goes_on_past_what_it_cannot_update() {
 
     update(&[])
         .assert()
-        .code(2)
+        .code(1)
         .stderr(contains("acme/filed was installed from a file: skipped"))
-        .stderr(contains("`acme/rust` 0.2.0"))
+        .stderr(contains("isn't a file's name"))
         .stderr(contains("Installed comline/rust 0.2.0"));
     let after = [
         "acme/filed 0.1.0",
@@ -452,6 +448,11 @@ fn an_update_goes_on_past_what_it_cannot_update() {
     ];
     assert_eq!(installed(temp), after);
     assert_eq!(own.asked_for("-symbols.tar.gz"), 0, "it had none");
+    let mut list = component(temp, &["list", "--json"]);
+    list.env("COMLINE_TEST_REPOSITORIES", own.owner());
+    let list: Value = serde_json::from_slice(&list.output().unwrap().stdout).unwrap();
+    let trust = |i: usize| list["components"][i]["trust"].clone();
+    assert_eq!((trust(2), trust(3)), (json!("official"), json!("unsafe")));
     update(&["acme/filed"])
         .assert()
         .failure()
@@ -485,41 +486,5 @@ fn a_releases_archive_is_installed_from_a_file() {
             .assert()
             .code(1)
             .stderr(contains(why).and(contains("bad.tar.gz")));
-    }
-}
-
-/// On a terminal, someone else's is asked about.
-#[cfg(unix)]
-#[test]
-fn someone_elses_is_installed_after_a_yes() {
-    use crate::store_terminal::{finish, on_terminal, question};
-    use expectrl::Expect;
-
-    let temp = tempfile::tempdir().unwrap();
-    let temp = temp.path();
-    let built = Built::new(temp, "acme/rust");
-    let repository = Repository::new();
-    repository.release(&built, "0.1.0");
-    for (answer, says) in [("n", "Cancelled"), ("y", "Installed acme/rust 0.1.0")] {
-        assert!(!temp.join("components").exists());
-        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_comline"));
-        command
-            .current_dir(temp)
-            .env("COMLINE_COMPONENTS", temp.join("components"))
-            .args([
-                "component",
-                "add",
-                "acme/rust",
-                "--from",
-                &repository.address,
-            ]);
-        let mut session = on_terminal(command);
-        let asked = question(&mut session);
-        assert!(asked.contains("isn't one of Comline's own"), "{asked}");
-        assert!(asked.contains(built.hash()), "{asked}");
-        session.send_line(answer).unwrap();
-        let (output, code) = finish(session);
-        assert!(output.contains(says), "{output}");
-        assert_eq!(code, 0);
     }
 }

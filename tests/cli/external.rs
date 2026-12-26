@@ -529,6 +529,23 @@ fn a_projects_program_is_asked_about_once() {
     assert_eq!(code, 0, "{output}");
     assert!(!output.contains("[y/N]"), "{output}");
 
+    // Taken back, by its path from where it's run or from the project.
+    let untrust = || {
+        comline_cmd()
+            .current_dir(&one)
+            .env("COMLINE_TRUST", &trust)
+            .args(["component", "untrust", &file])
+            .assert()
+    };
+    untrust().success();
+    untrust().code(1);
+    comline_cmd()
+        .current_dir(&one)
+        .env("COMLINE_TRUST", &trust)
+        .arg("generation")
+        .assert()
+        .code(2);
+
     // The same path in another project is another program.
     let mut session = start(&named("two").0);
     question(&mut session);

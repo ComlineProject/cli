@@ -316,9 +316,9 @@ Examples:
         #[arg(long)]
         open: bool,
 
-        /// Run the renderer at this path without asking, in this command only, when `comline.toml` names it. Repeatable
-        #[arg(long, value_name = "PATH")]
-        allow_unsafe: Vec<PathBuf>,
+        /// Use the renderer at this path, or this component, though it isn't trusted, in this command only. Repeatable
+        #[arg(long, value_name = "PATH|NAME")]
+        allow_unsafe: Vec<String>,
 
         #[command(subcommand)]
         command: Option<DocCommand>,
@@ -424,9 +424,9 @@ Examples:
         #[arg(short, long)]
         watch: bool,
 
-        /// Run the generator at this path without asking, in this command only, when `comline.toml` names it. Repeatable
-        #[arg(long, value_name = "PATH")]
-        allow_unsafe: Vec<PathBuf>,
+        /// Use the generator at this path, or this component, though it isn't trusted, in this command only. Repeatable
+        #[arg(long, value_name = "PATH|NAME")]
+        allow_unsafe: Vec<String>,
 
         #[command(subcommand)]
         command: Option<GenerationCommand>,
@@ -476,7 +476,7 @@ Examples:
 
     /// Manage the installed generators and documentation renderers
     #[command(long_about = "\
-Add, list and remove components: generators and documentation renderers, each a \
+Install, update, trust and link components: generators and documentation renderers, each a \
 `.wasm` with a name, a version and a hash. They're kept in one place for every \
 package on this machine: `COMLINE_COMPONENTS` when it's set, else \
 `comline/components` in the platform's data directory (`~/.local/share` on Linux, \
@@ -487,8 +487,9 @@ Anyone else's are used where `comline.toml` names them, like \
 `generator = { name = \"acme/go\" }`, or for a language Comline has no generator for.
 
 Examples:
-  comline component add comline-gen-rust.wasm --name comline/rust
+  comline component add comline/rust
   comline component list
+  comline component link target/gen.wasm --name me/go
   comline component remove comline/rust")]
     Component {
         #[command(subcommand)]
@@ -996,8 +997,8 @@ pub enum ComponentCommand {
     #[command(long_about = "\
 Install a component. By name, like `comline/rust`, the newest release this comline \
 can use is downloaded and checked against its hash. Comline's own come from its \
-repositories. For anyone else's, `--from` says which repository, and you're asked \
-before it's downloaded.
+repositories. For anyone else's, `--from` says which repository. Those are unsafe, as \
+is any file: you're asked before one is first used (see `comline component trust`).
 
 From a file, it's a release's archive or a `.wasm`.
 
@@ -1025,7 +1026,7 @@ Examples:
         #[arg(long, value_name = "URL")]
         from: Option<String>,
 
-        /// Install it only if this is its hash (`blake3:…`). Nothing is asked then
+        /// Install it only if this is its hash (`blake3:…`)
         #[arg(long, value_name = "HASH")]
         hash: Option<String>,
 
@@ -1042,8 +1043,8 @@ Examples:
     #[command(long_about = "\
 Look for a newer release of every installed component, or of one, and install it. \
 Each is looked for where it was downloaded from; one installed from a file is \
-skipped. For anyone's but Comline's own, you're asked before it's downloaded. Its \
-debug symbols are updated too, if they're installed.
+skipped, and so is a linked build. Its debug symbols are updated too, if they're \
+installed. A new version of anyone's but Comline's own is unsafe until you trust it.
 
 The older version stays installed, since a `comline.toml` can name an exact one. \
 `comline component remove` removes it.
@@ -1056,7 +1057,7 @@ Examples:
         #[arg(value_name = "OWNER/NAME")]
         name: Option<String>,
 
-        /// Install it only if this is its hash (`blake3:…`). Nothing is asked then
+        /// Install it only if this is its hash (`blake3:…`)
         #[arg(long, value_name = "HASH", requires = "name")]
         hash: Option<String>,
     },
@@ -1066,6 +1067,71 @@ Examples:
         /// Print the list as JSON, with all that each component says it supports
         #[arg(long)]
         json: bool,
+    },
+
+    /// Trust an installed component that isn't Comline's own, as exactly this version
+    #[command(long_about = "\
+Trust one version of a component that isn't Comline's own, on this machine. Until then \
+it's unsafe, and nothing uses it: it runs in a sandbox, but the code it writes runs in \
+your programs. The first command that needs it asks as well.
+
+You're shown what is known about it, and type its name to confirm. `--hash` names the \
+exact file in place of that, for scripts. A new version has to be trusted again.
+
+Your answers are in `COMLINE_TRUST` when it's set, else in `comline/trust.json` in the \
+platform's configuration directory (`~/.config` on Linux, `~/Library/Application \
+Support` on macOS, `%APPDATA%` on Windows).
+
+Examples:
+  comline component trust acme/go
+  comline component trust acme/go --version 1.2.0 --hash blake3:9f2c...")]
+    Trust {
+        /// Its name, like `acme/go`
+        #[arg(value_name = "OWNER/NAME")]
+        name: String,
+
+        /// Which version, when it isn't the newest installed
+        #[arg(long, value_name = "VERSION")]
+        version: Option<String>,
+
+        /// Trust it only if this is its hash (`blake3:…`). Nothing is asked then
+        #[arg(long, value_name = "HASH")]
+        hash: Option<String>,
+    },
+
+    /// Take back your trust in a component, or in a program a project names by its path
+    Untrust {
+        /// A component's name, for all its versions, or the program's path
+        #[arg(value_name = "NAME|PATH")]
+        what: String,
+    },
+
+    /// Use your own build of a component from where you build it
+    #[command(long_about = "\
+Link a component to the `.wasm` you build. It's used from there, as you last built it, \
+in place of any installed version, and nothing asks whether you trust it. For writing a \
+generator, or working on someone else's.
+
+A build needs a name of its own: `comline/...` is for Comline's.
+
+Examples:
+  comline component link target/wasm32-wasip1/release/comline-gen-go.wasm --name me/go
+  comline component unlink me/go")]
+    Link {
+        /// The `.wasm` you build
+        #[arg(value_name = "FILE")]
+        file: PathBuf,
+
+        /// What to call it
+        #[arg(long, value_name = "OWNER/NAME")]
+        name: String,
+    },
+
+    /// Stop using your own build of a component
+    Unlink {
+        /// Its name, like `me/go`
+        #[arg(value_name = "OWNER/NAME")]
+        name: String,
     },
 
     /// Remove an installed component, and its debug symbols
