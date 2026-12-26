@@ -12,7 +12,7 @@ use crate::external::{built, tree};
 use crate::util::*;
 
 /// `comline component <args>` with the store in `temp`.
-fn component(temp: &Path, args: &[&str]) -> Command {
+pub fn component(temp: &Path, args: &[&str]) -> Command {
     let mut command = comline_cmd();
     command
         .current_dir(temp)
@@ -23,13 +23,13 @@ fn component(temp: &Path, args: &[&str]) -> Command {
 }
 
 /// The fixture `bin` as a `.wasm` in `temp`.
-fn wasm(temp: &Path, bin: &str) -> PathBuf {
+pub fn wasm(temp: &Path, bin: &str) -> PathBuf {
     let file = temp.join(format!("{bin}.wasm"));
     fs::copy(built().1.join(format!("{bin}.wasm")), &file).unwrap();
     file
 }
 
-fn listed(temp: &Path) -> Value {
+pub fn listed(temp: &Path) -> Value {
     let output = component(temp, &["list", "--json"]).output().unwrap();
     assert!(output.status.success());
     serde_json::from_slice(&output.stdout).unwrap()
@@ -37,7 +37,7 @@ fn listed(temp: &Path) -> Value {
 
 /// `wasm` with a custom section at its end, which changes the file and not what
 /// it does.
-fn with_section(file: &Path, name: &str, contents: &[u8]) {
+pub fn with_section(file: &Path, name: &str, contents: &[u8]) {
     let mut bytes = fs::read(file).unwrap();
     bytes.extend([0, (1 + name.len() + contents.len()) as u8, name.len() as u8]);
     bytes.extend(name.as_bytes());

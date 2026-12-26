@@ -28,6 +28,11 @@ fn on_a_terminal(project: &Path, args: &[&str]) -> OsSession {
         .env("COMLINE_CACHE", crate::util::test_cache())
         .arg("--plain")
         .args(args);
+    on_terminal(command)
+}
+
+/// `command` on a pseudo-terminal of its own.
+pub fn on_terminal(command: Command) -> OsSession {
     let mut session = OsSession::spawn(command).unwrap();
     session.set_expect_timeout(Some(Duration::from_secs(60)));
     session
@@ -35,7 +40,7 @@ fn on_a_terminal(project: &Path, args: &[&str]) -> OsSession {
 
 /// Wait for the command to end: what it printed since the last `expect`, and
 /// its exit code.
-fn finish(mut session: OsSession) -> (String, i32) {
+pub fn finish(mut session: OsSession) -> (String, i32) {
     let rest = session.expect(Eof).unwrap();
     let output = String::from_utf8_lossy(rest.as_bytes()).into_owned();
     match session.get_process().wait().unwrap() {
@@ -45,7 +50,7 @@ fn finish(mut session: OsSession) -> (String, i32) {
 }
 
 /// Wait for the `[y/N]` that ends a question, and return the text before it.
-fn question(session: &mut OsSession) -> String {
+pub fn question(session: &mut OsSession) -> String {
     let before = session.expect("[y/N]").unwrap();
     String::from_utf8_lossy(before.before()).into_owned()
 }

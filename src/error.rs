@@ -131,6 +131,20 @@ pub enum CliError {
          `--yes`"
     )]
     ReleaseConfirmationRequired { what: &'static str },
+
+    #[error(
+        "refusing to install `{name}` {version} without confirmation: it isn't one of Comline's \
+         own, and comes from {repository}"
+    )]
+    #[diagnostic(help(
+        "re-run in a terminal to be asked, or pass `--hash {hash}` to accept exactly this file"
+    ))]
+    ComponentConfirmationRequired {
+        name: String,
+        version: String,
+        repository: String,
+        hash: String,
+    },
 }
 
 /// A `comline-core` error as the CLI reports it: a store core refused
@@ -200,6 +214,7 @@ pub fn exit_code_for(report: &miette::Report) -> i32 {
         Some(CliError::PruneConfirmationRequired) => EXIT_PRECONDITION,
         Some(CliError::AcceptanceRequired { .. }) => EXIT_PRECONDITION,
         Some(CliError::ReleaseConfirmationRequired { .. }) => EXIT_PRECONDITION,
+        Some(CliError::ComponentConfirmationRequired { .. }) => EXIT_PRECONDITION,
         None => EXIT_FAILURE,
     }
 }

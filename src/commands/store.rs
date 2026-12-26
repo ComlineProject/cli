@@ -352,7 +352,7 @@ fn interactive() -> bool {
 }
 
 /// Put `question` and `[y/N]` to the user; only `y` or `yes` is a yes.
-fn ask(input: &mut impl BufRead, output: &mut impl Write, question: &str) -> Result<bool> {
+pub fn ask(input: &mut impl BufRead, output: &mut impl Write, question: &str) -> Result<bool> {
     write!(output, "{question} [y/N] ").into_diagnostic()?;
     output.flush().into_diagnostic()?;
     let mut line = String::new();

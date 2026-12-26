@@ -640,7 +640,8 @@ changed by hand is checked out again, and the log says so.
 ### `comline component`
 
 ```
-comline component add <file> --name <owner>/<name> [--symbols <file>]
+comline component add <name> [--version <version>] [--from <repository>] [--hash <hash>] [--symbols]
+comline component add <file> [--name <owner>/<name>] [--hash <hash>] [--symbols <file>]
 comline component list [--json]
 comline component remove <name> [--version <version>]
 ```
@@ -674,14 +675,20 @@ Without a `version` it's the newest one installed. Where nothing is named:
 show` says which each target gets. `package build` and `comline targets` go by
 the same choice. A component that changed since it was installed isn't run.
 
-- `add` installs one from a file. It runs the component once, with no access to
-  files, the environment or the network, to ask what it is and which version.
-  Nothing but a `.wasm` is ever run.
-  Adding the same file again changes nothing, or repairs a damaged copy. Another
-  file with the same name and version is refused until the installed one is
-  removed.
+- `add <name>` downloads a release and installs it: the newest this `comline` can
+  use, or exactly `--version`. A pre-release is only taken by its version. The
+  file has to match the hash in its release.
+- `add <file>` installs a release's archive (`.tar.gz`), which says its own name,
+  or a `.wasm`, which needs `--name`. That's the way in for a machine without a
+  network.
+- Either way the component is run once, with no access to files, the environment
+  or the network, to ask what it is and which version. Nothing but a `.wasm` is
+  ever run. Adding the same one again changes nothing, or repairs a damaged copy.
+  Another file with the same name and version is refused until the installed one
+  is removed.
 - `add --symbols` also installs its debug symbols: the same build's `.wasm`
-  before it was stripped. Symbols of another build are refused. For a component
+  before it was stripped. They're downloaded, or for a file, `--symbols <file>`
+  says where they are. Symbols of another build are refused. For a component
   that's already installed, add it again with this option.
 - `list` shows each component's name, version, hash and what it generates or
   renders. `--json` has everything it says about itself. An entry that can't be
@@ -689,8 +696,28 @@ the same choice. A component that changed since it was installed isn't run.
 - `remove` removes one with its symbols, without asking. With several versions
   installed, `--version` says which.
 
+**Where releases come from.** `comline/…` is Comline's own, released from its
+repositories. For anyone else's, `--from` says which repository:
+
 ```bash
-comline component add comline-gen-rust.wasm --name comline/rust
+comline component add acme/go --from https://github.com/acme/comline-go
+```
+
+Comline checked none of those, so you're shown its hash and asked before it's
+downloaded. Without a terminal it's refused (exit `2`), unless `--hash` names the
+exact file to accept. The hash also works for Comline's own, to pin one in CI.
+
+The repository tags a version `generator-v<version>`, which `git` lists. A release
+has its files where GitHub and Forgejo keep them, and one of them,
+`comline-gen-<name>.json`, says what the others are. The
+[shared release workflow](https://github.com/ComlineProject/.github#generator-buildyml)
+makes them. Downloads use the system's certificates, and a proxy from
+`HTTPS_PROXY`.
+
+```bash
+comline component add comline/rust
+comline component add comline-gen-rust.tar.gz
+comline component add my-generator.wasm --name acme/go
 comline component list
 comline component remove comline/rust
 ```
