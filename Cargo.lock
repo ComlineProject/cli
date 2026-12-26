@@ -404,7 +404,7 @@ source = "git+https://github.com/ComlineProject/specification?rev=a9f9485169d90e
 [[package]]
 name = "comline-catalog"
 version = "0.11.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=b57fcf1f69f714d1a8b02eb2588732c424075a77#b57fcf1f69f714d1a8b02eb2588732c424075a77"
+source = "git+https://github.com/ComlineProject/runtime?rev=20b3241ff4d631a5c9bb3eab2bed6c7aacd3cf30#20b3241ff4d631a5c9bb3eab2bed6c7aacd3cf30"
 
 [[package]]
 name = "comline-codegen"
@@ -523,7 +523,7 @@ dependencies = [
 [[package]]
 name = "comline-runtime"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=b57fcf1f69f714d1a8b02eb2588732c424075a77#b57fcf1f69f714d1a8b02eb2588732c424075a77"
+source = "git+https://github.com/ComlineProject/runtime?rev=20b3241ff4d631a5c9bb3eab2bed6c7aacd3cf30#20b3241ff4d631a5c9bb3eab2bed6c7aacd3cf30"
 dependencies = [
  "bytemuck",
  "portable-atomic",
@@ -536,9 +536,9 @@ dependencies = [
 [[package]]
 name = "comline-runtime-conformance"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=b57fcf1f69f714d1a8b02eb2588732c424075a77#b57fcf1f69f714d1a8b02eb2588732c424075a77"
+source = "git+https://github.com/ComlineProject/runtime?rev=20b3241ff4d631a5c9bb3eab2bed6c7aacd3cf30#20b3241ff4d631a5c9bb3eab2bed6c7aacd3cf30"
 dependencies = [
- "comline-catalog 0.11.0 (git+https://github.com/ComlineProject/runtime?rev=b57fcf1f69f714d1a8b02eb2588732c424075a77)",
+ "comline-catalog 0.11.0 (git+https://github.com/ComlineProject/runtime?rev=20b3241ff4d631a5c9bb3eab2bed6c7aacd3cf30)",
  "comline-runtime",
  "serde",
  "serde_json",

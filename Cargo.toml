@@ -69,7 +69,7 @@ comline-codegen-pipeline = { git = "https://github.com/ComlineProject/generation
 # profile proofs) and its case format, a public spec. Pinned by git rev.
 # Without its default `langsframew` feature, a test framework: the command runs
 # the implementation itself (src/commands/conformance.rs).
-comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "b57fcf1f69f714d1a8b02eb2588732c424075a77", default-features = false, features = ["std"] }
+comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "20b3241ff4d631a5c9bb3eab2bed6c7aacd3cf30", default-features = false, features = ["std"] }
 # `comline doc open` / `--open`: the system's default handler for a file (a
 # browser for HTML). Exact pin; no default features (`reveal` pulls in D-Bus).
 opener = { version = "=0.9.0", default-features = false }
