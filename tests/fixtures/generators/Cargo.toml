@@ -10,8 +10,9 @@ publish = false
 [workspace]
 
 [dependencies]
-# The same generation rev as the CLI's, and Comline's own generators, which the
-# tests install (tests/cli/util.rs): their revs have to use that one too.
+# Comline's own generators, which the tests install (tests/cli/util.rs), and the
+# generation rev they're pinned to. The CLI's can be another: they only share the
+# protocol, as an installed generator and the CLI do.
 comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "62e452bf4d3eee0d556170210cc6f1d7a50bf51f" }
 comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "62e452bf4d3eee0d556170210cc6f1d7a50bf51f" }
 comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "62e452bf4d3eee0d556170210cc6f1d7a50bf51f" }

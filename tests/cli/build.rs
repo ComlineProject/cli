@@ -100,7 +100,7 @@ fn refuses_a_language_this_build_cant_check() {
     let project = declaring(temp.path(), "python#3.11 = {}", "");
 
     build(&project).failure().stderr(predicate::str::contains(
-        "`python#3.11` can't be checked: this build of comline has no python generator",
+        "`python#3.11` can't be checked: there's no python generator",
     ));
 }
 
