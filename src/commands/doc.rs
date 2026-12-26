@@ -42,6 +42,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use comline_codegen::config::{Doc, DocVersions, DEFAULT_DOC_FORMATS, DEFAULT_DOC_OUT};
+use comline_codegen::program::Program;
 use comline_codegen::protocol::{
     self, Description, FileOut, RenderOptions, RenderRequest, SiteVersion, VersionKind,
 };
@@ -57,7 +58,7 @@ use miette::{miette, IntoDiagnostic, Result, WrapErr};
 use serde::{Deserialize, Serialize};
 
 use crate::commands::{core_err, locate};
-use crate::{external, history, ui};
+use crate::{components, external, history, ui};
 
 /// The command line's say, each overriding its `[doc]` key.
 #[derive(Debug, Default)]
@@ -222,7 +223,7 @@ pub fn run(work_dir: &Path, config: Option<&Path>, flags: Flags) -> Result<()> {
     let cfg = located.toml.doc;
     let (out, formats) = out_and_formats(&located.dir, &cfg, &flags)?;
     let changelog_from = flags.changelog_from.or(cfg.changelog_from.clone());
-    let renderers = Renderers::new(&located.dir, &cfg)?;
+    let renderers = Renderers::new(&located.dir, &cfg, &formats)?;
 
     if let Some(spec) = &flags.version {
         let mut version = frozen_version(work_dir, spec)?;
@@ -419,10 +420,13 @@ impl Manifest {
     }
 }
 
-/// The renderer side: the built-ins, or `[doc] renderer`.
+/// The renderer side: `[doc] renderer` for every format, or for each the
+/// installed one, or the built-in one.
 struct Renderers {
     registry: Registry,
-    external: Option<External>,
+    named: Option<External>,
+    /// By format.
+    installed: BTreeMap<String, External>,
 }
 
 struct External {
@@ -432,36 +436,52 @@ struct External {
     hash: String,
 }
 
-impl Renderers {
-    fn new(work_dir: &Path, cfg: &Doc) -> Result<Self> {
-        let external = match &cfg.renderer {
-            Some(path) => {
-                let path = work_dir.join(path);
-                let timeout = cfg
-                    .timeout
-                    .map(Duration::from_secs)
-                    .unwrap_or(external::DEFAULT_TIMEOUT);
-                let renderer = external::External::open(&path, timeout)?;
-                let description = renderer.describe()?;
-                let bytes = std::fs::read(&path)
-                    .into_diagnostic()
-                    .wrap_err_with(|| format!("failed to read `{}`", path.display()))?;
-                Some(External {
-                    renderer,
-                    description,
-                    hash: Hash::from_bytes(&bytes).to_hex(),
-                })
-            }
-            None => None,
-        };
-        Ok(Renderers {
-            registry: renderer_registry(),
-            external,
+impl External {
+    fn open(program: &Program, timeout: Duration) -> Result<Self> {
+        let renderer = external::External::open(program, timeout)?;
+        Ok(External {
+            description: renderer.describe()?,
+            hash: renderer.hash()?,
+            renderer,
         })
     }
+}
 
-    fn description(&self) -> Description {
-        match &self.external {
+impl Renderers {
+    /// The renderers for `formats`, with `work_dir` the directory of the file
+    /// `cfg` is from.
+    fn new(work_dir: &Path, cfg: &Doc, formats: &[String]) -> Result<Self> {
+        let timeout = cfg
+            .timeout
+            .map(Duration::from_secs)
+            .unwrap_or(external::DEFAULT_TIMEOUT);
+        let mut renderers = Renderers {
+            registry: renderer_registry(),
+            named: None,
+            installed: BTreeMap::new(),
+        };
+        if let Some(program) = &cfg.renderer {
+            renderers.named = Some(External::open(&program.from_dir(work_dir), timeout)?);
+            return Ok(renderers);
+        }
+        for format in formats.iter().filter(|f| *f != "json") {
+            let builtin = renderers.registry.renderer(format).map(|r| r.version);
+            if let Some(program) = components::default_renderer(format, builtin)? {
+                ui::note(format!("{format}: installed renderer {program}"));
+                let external = External::open(&program, timeout)?;
+                renderers.installed.insert(format.clone(), external);
+            }
+        }
+        Ok(renderers)
+    }
+
+    /// What renders `format`, unless it's built in.
+    fn external(&self, format: &str) -> Option<&External> {
+        self.named.as_ref().or_else(|| self.installed.get(format))
+    }
+
+    fn description(&self, format: &str) -> Description {
+        match self.external(format) {
             Some(external) => external.description.clone(),
             None => protocol::describe(&self.registry),
         }
@@ -473,13 +493,13 @@ impl Renderers {
             return format!("json via comline {}", env!("CARGO_PKG_VERSION"));
         }
         let version = self
-            .description()
+            .description(format)
             .renderers
             .into_iter()
             .find(|r| r.id == format)
             .map(|r| r.version)
             .unwrap_or_default();
-        match &self.external {
+        match self.external(format) {
             Some(external) => format!("{format}@{version} from {}", external.hash),
             None => format!(
                 "{format}@{version} via comline {}",
@@ -489,7 +509,7 @@ impl Renderers {
     }
 
     fn render(&self, request: RenderRequest) -> Result<Vec<FileOut>> {
-        match &self.external {
+        match self.external(&request.renderer) {
             Some(external) => external.renderer.render(&external.description, request),
             None => external::builtin_render(&self.registry, request),
         }
@@ -544,7 +564,7 @@ impl Renderers {
             }]);
         }
         let sites = self
-            .description()
+            .description(format)
             .renderers
             .iter()
             .any(|r| r.id == format && r.sites);
@@ -877,7 +897,8 @@ mod tests {
     fn a_changed_renderer_invalidates_every_folder() {
         let renderers = Renderers {
             registry: renderer_registry(),
-            external: None,
+            named: None,
+            installed: BTreeMap::new(),
         };
         for (format, version) in [
             ("html", comline_doc_html::RENDERER.version),

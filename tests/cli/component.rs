@@ -8,7 +8,7 @@ use predicates::prelude::*;
 use predicates::str::contains;
 use serde_json::Value;
 
-use crate::external::built;
+use crate::external::{built, tree};
 use crate::util::*;
 
 /// `comline component <args>` with the store in `temp`.
@@ -231,4 +231,134 @@ fn a_damaged_entry_is_a_warning() {
         .stdout(contains("comline/rust"))
         .stderr(contains("isn't a component's manifest"));
     assert_eq!(listed(temp)["problems"].as_array().unwrap().len(), 1);
+}
+
+fn add(temp: &Path, bin: &str, name: &str) {
+    wasm(temp, bin);
+    let file = format!("{bin}.wasm");
+    component(temp, &["add", &file, "--name", name])
+        .assert()
+        .success();
+}
+
+/// `comline <args>` in the project in `temp`, with the store in `temp`.
+fn in_project(temp: &Path, args: &[&str]) -> Command {
+    let mut command = comline_cmd();
+    command
+        .current_dir(temp.join("proj"))
+        .env("COMLINE_COMPONENTS", temp.join("components"))
+        .args(args);
+    command
+}
+
+#[test]
+fn comlines_installed_generator_is_the_default_and_writes_the_same() {
+    let temp = tempfile::tempdir().unwrap();
+    let temp = temp.path();
+    let project = fixture_project(temp);
+    in_project(temp, &["generation"])
+        .assert()
+        .success()
+        .stderr(contains("installed generator").not());
+    let builtin = tree(&project.join("generated"));
+    assert!(!builtin.is_empty());
+    fs::remove_dir_all(project.join("generated")).unwrap();
+
+    add(temp, "real", "comline/rust");
+    in_project(temp, &["generation"])
+        .assert()
+        .success()
+        .stderr(contains("rust: installed generator comline/rust 0.1.0"));
+    assert!(builtin == tree(&project.join("generated")));
+    in_project(temp, &["config", "show"])
+        .assert()
+        .success()
+        .stderr(contains("generator: comline/rust 0.1.0 (installed)"));
+}
+
+/// Someone else's runs only when it's named; `plain` writes one file, `x`.
+#[test]
+fn another_generator_runs_only_when_it_is_named() {
+    let temp = tempfile::tempdir().unwrap();
+    let temp = temp.path();
+    let project = fixture_project(temp);
+    let api = project.join("generated/rust/api.rs");
+    add(temp, "hostile", "acme/plain");
+    in_project(temp, &["generation"])
+        .assert()
+        .success()
+        .stderr(contains("installed generator").not());
+    assert_ne!(fs::read(&api).unwrap(), b"x");
+
+    let name = |generator: &str| {
+        let target = format!("[[generate.target]]\nlanguage = \"rust\"\ngenerator = {generator}\n");
+        fs::write(project.join("comline.toml"), target).unwrap();
+        in_project(temp, &["generation"])
+    };
+    name("{ name = \"acme/plain\" }").assert().success();
+    assert_eq!(fs::read(&api).unwrap(), b"x");
+    name("{ name = \"acme/plain\", version = \"0.0.0\" }")
+        .assert()
+        .success();
+
+    name("{ name = \"acme/plain\", version = \"0.0.1\" }")
+        .assert()
+        .code(1)
+        .stderr(contains("`acme/plain 0.0.1` isn't installed"))
+        .stderr(contains("comline component add"));
+    name("{ name = \"plain\" }")
+        .assert()
+        .code(1)
+        .stderr(contains("isn't a component's name"));
+}
+
+/// Its hash is checked before each run, and nothing is generated instead.
+#[test]
+fn a_changed_component_does_not_run() {
+    let temp = tempfile::tempdir().unwrap();
+    let temp = temp.path();
+    let project = fixture_project(temp);
+    add(temp, "real", "comline/rust");
+    let dir = PathBuf::from(listed(temp)["components"][0]["path"].as_str().unwrap());
+    with_section(&dir.join("component.wasm"), "more", b"x");
+    in_project(temp, &["generation"])
+        .assert()
+        .code(1)
+        .stderr(contains("has changed since it was installed"))
+        .stderr(contains("add it again to repair it"));
+    assert!(!project.join("generated").exists());
+
+    add(temp, "real", "comline/rust");
+    in_project(temp, &["generation"]).assert().success();
+}
+
+#[test]
+fn an_installed_renderer_is_used_by_default_and_by_name() {
+    let temp = tempfile::tempdir().unwrap();
+    let temp = temp.path();
+    let project = fixture_project(temp);
+    let docs = project.join("site");
+    let render = || in_project(temp, &["doc", "--out", "site", "--format", "markdown"]);
+    let pages = || {
+        let mut pages = tree(&docs);
+        // Beside the pages: what each was rendered with.
+        pages.retain(|(path, _)| path.extension().is_some_and(|e| e == "md"));
+        fs::remove_dir_all(&docs).unwrap();
+        pages
+    };
+    render().assert().success();
+    let builtin = pages();
+    assert!(!builtin.is_empty());
+
+    add(temp, "renderer", "comline/markdown");
+    render()
+        .assert()
+        .success()
+        .stderr(contains("markdown: installed renderer comline/markdown"));
+    assert!(builtin == pages());
+
+    let named = "[doc]\nrenderer = { name = \"comline/markdown\" }\n";
+    fs::write(project.join("comline.toml"), named).unwrap();
+    render().assert().success();
+    assert!(builtin == pages());
 }

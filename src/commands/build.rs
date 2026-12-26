@@ -21,8 +21,8 @@ use miette::Result;
 
 use crate::bounds_migration;
 use crate::changes;
-use crate::commands::generation::generator_registry;
 use crate::commands::{core_err, ensure_package, store};
+use crate::components;
 use crate::error;
 use crate::ui;
 use crate::watch;
@@ -126,7 +126,7 @@ fn build_once(work_dir: &Path, offer_migration: bool) -> Result<()> {
     }
     let diverged = diverged_heads(work_dir);
     let spinner = ui::spinner("compiling schemas");
-    let registry = generator_registry();
+    let registry = components::generators();
     let mut target_warnings = Vec::new();
     let result = build::build_with(work_dir, |context| {
         target_warnings = check_declared(context, &registry)?;

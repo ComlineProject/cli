@@ -8,6 +8,7 @@
 
 use std::time::SystemTime;
 
+use comline_core::package::build::cas::storage::Hash;
 use wasmi::errors::HostError;
 use wasmi::{
     Caller, Config, Engine, Error, Extern, ExternType, Linker, Module, Store, StoreLimits,
@@ -31,6 +32,8 @@ const VALUE_STACK: usize = 16 * 1024 * 1024;
 pub struct Compiled {
     engine: Engine,
     module: Module,
+    /// Of the bytes it was made from.
+    pub hash: Hash,
 }
 
 struct State {
@@ -74,7 +77,11 @@ impl Compiled {
         let engine = Engine::new(&config);
         let module = Module::new(&engine, bytes)
             .map_err(|e| format!("isn't a WebAssembly module wasmi can run: {e}"))?;
-        Ok(Compiled { engine, module })
+        Ok(Compiled {
+            engine,
+            module,
+            hash: Hash::from_bytes(bytes),
+        })
     }
 
     /// Runs the module's `_start` with `input` on stdin, and returns its

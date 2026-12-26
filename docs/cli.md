@@ -652,7 +652,27 @@ the platform's data directory (`$XDG_DATA_HOME` or `~/.local/share` on Linux,
 `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows).
 `comline cache clean` doesn't touch them.
 
-`comline generation` and `comline doc` **don't use installed components yet**.
+**What uses them.** `comline generation` and `comline doc` take a component
+that `comline.toml` names, in a target's `generator` or in `[doc] renderer`:
+
+```toml
+[[generate.target]]
+language  = "go"
+generator = { name = "acme/go", version = "0.2.0" }   # `version` is optional
+```
+
+Without a `version` it's the newest one installed. Where nothing is named:
+
+- **Comline's own component** (`comline/…`) takes the place of the generator or
+  renderer built into `comline`, unless the built-in one is newer or the component
+  needs another version of `comline`.
+- **Anyone else's** is used only for a language or format that Comline has none
+  for, so installing one never changes what other projects generate. If two
+  offer the same one, `comline.toml` has to name one of them.
+
+`generation` and `doc` say which installed one they used, and `comline config
+show` says which each target gets. `package build` and `comline targets` go by
+the same choice. A component that changed since it was installed isn't run.
 
 - `add` installs one from a file. It runs the component once, with no access to
   files, the environment or the network, to ask what it is and which version.
@@ -752,7 +772,8 @@ flatten  = true   # crate lands at out/ directly, not out/rust/
 — flattening a shared `out` across several `lib` targets would land two
 crates in the same directory.
 
-**External generators.** A target can use a generator outside this binary:
+**External generators.** A target can use a generator outside this binary: an
+[installed component](#comline-component), or a file:
 
 ```toml
 [[generate.target]]
@@ -761,7 +782,7 @@ language  = "go"                          # optional if the generator offers one
 timeout   = 120                           # seconds per call, default 60
 ```
 
-`generator` is a path, relative to `comline.toml`'s directory. The generator
+A string is a path, relative to `comline.toml`'s directory. The generator
 speaks the generator protocol: one CBOR request on stdin, one CBOR response on
 stdout. `comline` asks it to describe itself first, and refuses one whose
 protocol version or IR format it doesn't share, naming both sides, or one that
@@ -945,7 +966,7 @@ rendered with: its commit, the commit of the version before it, the renderer
 and its version, the model version and the links. A built-in renderer's
 version carries a content hash of its sources and assets (`0.1.0+<hash>`),
 so a `comline` with a changed renderer re-renders every folder; an external
-renderer is keyed by its file's hash. A run re-renders only the
+or installed renderer is keyed by its file's hash. A run re-renders only the
 folders whose key changed, which is the unreleased state and new versions,
 and removes the folders of versions no longer listed.
 
@@ -971,7 +992,11 @@ changelog_from = "0.1.0"                 # with --version only
   `releases_only` keeps releases alone (no dev builds and no unreleased
   state). They combine, applied in that reverse order: `releases_only`, then
   `since`, then `last`.
-- `renderer` is run exactly like an external `generator`: a `.wasm` in
+- `renderer` is a path, relative to `comline.toml`'s directory, or an
+  [installed component](#comline-component):
+  `renderer = { name = "acme/pages" }`. Left out, each format is rendered by
+  an installed renderer or the built-in one, as described there.
+- It is run exactly like an external `generator`: a `.wasm` in
   wasmi with no filesystem, environment or network, a native executable with
   an empty environment, the same limits and path checks. It must list the
   format in its `Describe` answer's `renderers`. One that doesn't render a

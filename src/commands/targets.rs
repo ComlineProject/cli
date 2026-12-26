@@ -14,10 +14,10 @@ use comline_codegen::versions::Versions;
 use miette::{IntoDiagnostic, Result};
 use serde_json::{json, Map, Value};
 
-use crate::commands::generation::generator_registry;
+use crate::components;
 
 pub fn run(with_features: bool, json: bool) -> Result<()> {
-    let registry = generator_registry();
+    let registry = components::generators();
     let mut out = std::io::stdout().lock();
 
     if json {

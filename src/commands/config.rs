@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use comline_codegen::config::{
     self as gen_config, Overrides, PackageRef, PackageSource, VersionSpec, FILE_NAME,
 };
+use comline_codegen::program::Program;
 use comline_codegen::Mode;
 use comline_codegen_pipeline::linking::{absolute, plain, relative};
 use comline_codegen_pipeline::locate::Located;
@@ -21,7 +22,7 @@ use miette::{miette, IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::{core_err, doc, locate, new};
 use crate::error::CliError;
-use crate::ui;
+use crate::{components, ui};
 
 /// Where a consumer's package comes from, as `config init` asks for it.
 /// A registry can't be picked yet; it's listed so it's known it's coming
@@ -299,11 +300,20 @@ pub fn show(work_dir: &Path, config: Option<&Path>) -> Result<()> {
                     Mode::Lib => ui::detail("mode: lib"),
                 }
                 ui::detail(format!("package_versions: {}", versions(&t.versions)));
-                if let Some(generator) = &t.generator {
-                    ui::detail(format!(
+                let generator = match &t.generator {
+                    Some(named) => Ok(Some(named.clone())),
+                    None => components::default_for_target(&t.language),
+                };
+                match generator {
+                    Ok(Some(Program::Path(path))) => ui::detail(format!(
                         "generator: {}",
-                        ui::shown_path(&located.dir, generator)
-                    ));
+                        ui::shown_path(&located.dir, &path)
+                    )),
+                    Ok(Some(installed)) => {
+                        ui::detail(format!("generator: {installed} (installed)"))
+                    }
+                    Ok(None) => {}
+                    Err(e) => ui::warn(format!("generator: {e}")),
                 }
                 if let Some(reason) = &t.validate_on_decode_off {
                     ui::detail(format!("validate_on_decode: off ({reason})"));

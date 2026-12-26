@@ -57,20 +57,20 @@ comline-formatter = { git = "https://github.com/ComlineProject/formatter", rev =
 # `comline-codegen`'s types, so the rev below must be byte-identical to the
 # one *they* pin - Cargo only unifies a git dependency across identical rev
 # strings, and two copies of `GenRequest` are two incompatible types.
-comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "e67f82558a22cae2183ceaeeec0d49160f28a278" }
+comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "62e452bf4d3eee0d556170210cc6f1d7a50bf51f" }
 # The installed generators and renderers (`comline component`), in the store the
 # language server reads too. Same generation rev as `comline-codegen`.
-comline-components = { git = "https://github.com/ComlineProject/generation", rev = "e67f82558a22cae2183ceaeeec0d49160f28a278" }
+comline-components = { git = "https://github.com/ComlineProject/generation", rev = "62e452bf4d3eee0d556170210cc6f1d7a50bf51f" }
 # The official Markdown and HTML documentation renderers (`comline doc`),
 # linked in like the official generators. Same generation rev as
 # `comline-codegen`.
-comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "e67f82558a22cae2183ceaeeec0d49160f28a278" }
-comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "e67f82558a22cae2183ceaeeec0d49160f28a278" }
+comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "62e452bf4d3eee0d556170210cc6f1d7a50bf51f" }
+comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "62e452bf4d3eee0d556170210cc6f1d7a50bf51f" }
 # Generating a package on disk: its history, the versions a target selects,
 # and the dependencies it links. Same generation rev as `comline-codegen`.
-comline-codegen-pipeline = { git = "https://github.com/ComlineProject/generation", rev = "e67f82558a22cae2183ceaeeec0d49160f28a278" }
-comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "b8b2366f0e877bb22c0249591705d39ec2e00802", optional = true }
-comline-codegen-typescript = { git = "https://github.com/ComlineProject/comline-typescript", rev = "317ca98f50d5630036066814c55d24d92eeca1a0", optional = true }
+comline-codegen-pipeline = { git = "https://github.com/ComlineProject/generation", rev = "62e452bf4d3eee0d556170210cc6f1d7a50bf51f" }
+comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "a966bd84e856d237d3fea251d0ecb15559d5db2c", optional = true }
+comline-codegen-typescript = { git = "https://github.com/ComlineProject/comline-typescript", rev = "d65e425545841849bd54512f9f10db4f1902573f", optional = true }
 # `comline conformance`: the conformance runner (corpus loading, judging,
 # profile proofs) and its case format, a public spec. Pinned by git rev.
 comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "f54da6a6c84d82278e38ffcddb38e98b7fb59804" }
@@ -82,6 +82,8 @@ opener = { version = "=0.9.0", default-features = false }
 # `auto-dispatch` keeps a build without optimizations from overflowing its
 # stack. No `simd`: it adds 1.7 MB and slows every generator down.
 wasmi = { version = "=2.0.6", optional = true, default-features = false, features = ["std", "validate", "auto-dispatch"] }
+# Which of several installed components is newer.
+semver = "1"
 # The random numbers such a generator asks for.
 getrandom = { version = "0.4", optional = true }
 

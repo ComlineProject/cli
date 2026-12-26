@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use comline_codegen::config::Overrides;
+use comline_codegen::program::Program;
 use comline_codegen::protocol::{Description, GenerateRequest, Response};
 use comline_codegen::{Mode, Registry};
 use comline_codegen_pipeline::generate::{self, Described, Event, Host, Plan};
@@ -31,7 +32,7 @@ use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::locate;
 use crate::external::External;
-use crate::{error, ui, watch};
+use crate::{components, error, ui, watch};
 
 /// The generator registry, composed from the per-language `comline-codegen-*`
 /// crates this CLI was built with — one `register()` per crate, each behind its
@@ -172,19 +173,23 @@ fn write_plan(plan: &Plan, dry_run: bool, list: bool) -> Result<usize> {
 /// happens.
 struct CliHost {
     dry_run: bool,
-    /// External generators by path and timeout.
-    externals: Vec<((PathBuf, Duration), (External, Description))>,
+    /// External generators by what names them and timeout.
+    externals: Vec<((Program, Duration), (External, Description))>,
     /// Shown while a package's schemas compile.
     spinner: Option<ProgressBar>,
 }
 
 impl CliHost {
-    fn external(&mut self, path: &Path, timeout: Duration) -> Result<&(External, Description)> {
-        let key = (path.to_owned(), timeout);
+    fn external(
+        &mut self,
+        program: &Program,
+        timeout: Duration,
+    ) -> Result<&(External, Description)> {
+        let key = (program.clone(), timeout);
         let at = match self.externals.iter().position(|(k, _)| *k == key) {
             Some(at) => at,
             None => {
-                let generator = External::open(path, timeout)?;
+                let generator = External::open(program, timeout)?;
                 let description = generator.describe()?;
                 self.externals.push((key, (generator, description)));
                 self.externals.len() - 1
@@ -195,8 +200,8 @@ impl CliHost {
 }
 
 impl Host for CliHost {
-    fn describe(&mut self, path: &Path, timeout: Duration) -> Result<Described> {
-        let (generator, description) = self.external(path, timeout)?;
+    fn describe(&mut self, program: &Program, timeout: Duration) -> Result<Described> {
+        let (generator, description) = self.external(program, timeout)?;
         Ok(Described {
             name: generator.name.clone(),
             description: description.clone(),
@@ -205,12 +210,20 @@ impl Host for CliHost {
 
     fn generate(
         &mut self,
-        path: &Path,
+        program: &Program,
         timeout: Duration,
         request: GenerateRequest,
     ) -> Result<Response> {
-        let (generator, _) = self.external(path, timeout)?;
+        let (generator, _) = self.external(program, timeout)?;
         generator.answer(request)
+    }
+
+    fn default_generator(
+        &mut self,
+        language: &str,
+        builtin: Option<&str>,
+    ) -> Result<Option<Program>> {
+        components::default_generator(language, builtin)
     }
 
     fn event(&mut self, event: Event) {

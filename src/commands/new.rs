@@ -6,7 +6,7 @@ use std::process::Command;
 
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use crate::commands::generation::generator_registry;
+use crate::components;
 use crate::ui;
 
 const GREETING_IDS: &str = "\
@@ -192,7 +192,7 @@ fn package_ident(name: &str) -> String {
 /// shut older toolchains out for good. A binary built without Rust
 /// scaffolds the first language it has.
 fn scaffold_language() -> String {
-    let targets = generator_registry().targets();
+    let targets = components::generators().targets();
     targets
         .iter()
         .find(|t| t.name == "rust")

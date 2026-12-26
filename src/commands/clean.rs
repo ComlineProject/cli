@@ -119,7 +119,7 @@ fn generated_files_for(located: Located, target: Option<&str>) -> Result<Vec<Pat
         None => Vec::new(),
     };
 
-    let registry = super::generation::generator_registry();
+    let registry = crate::components::generators();
     let mut files = Vec::new();
     for t in &targets {
         // A dedicated output directory: remove it wholesale (stale files too).

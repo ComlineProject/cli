@@ -474,7 +474,9 @@ package on this machine: `COMLINE_COMPONENTS` when it's set, else \
 `comline/components` in the platform's data directory (`~/.local/share` on Linux, \
 `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows).
 
-`comline generation` and `comline doc` don't use installed components yet.
+Comline's own, once installed, take the place of the built-in ones, unless those \
+are newer. Anyone else's are used where `comline.toml` names them, like \
+`generator = { name = \"acme/go\" }`, or for a language Comline has no generator for.
 
 Examples:
   comline component add comline-gen-rust.wasm --name comline/rust
