@@ -68,7 +68,7 @@ fn install(project: &Path, kind: Kind, bin: &str, name: &str) -> String {
 }
 
 /// Every file under `dir`, relative, with its contents.
-fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+pub fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {

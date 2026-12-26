@@ -9,10 +9,11 @@ use std::io::Write as _;
 use std::path::Path;
 
 use comline_codegen::protocol::{check_description, Description};
-use comline_components::{default_root, Digest, Installed, Listing, Name, New, Store};
+use comline_components::{Digest, Installed, Listing, Name, New};
 use miette::{miette, IntoDiagnostic, Result, WrapErr};
 use serde_json::json;
 
+use crate::components::store;
 use crate::external::{External, DEFAULT_TIMEOUT};
 use crate::ui;
 
@@ -126,18 +127,6 @@ pub fn remove(name: &str, version: Option<&str>) -> Result<()> {
     store.remove(component).map_err(report)?;
     ui::success(format!("Removed {}", title(component)));
     Ok(())
-}
-
-fn store() -> Result<Store> {
-    default_root().map(Store::at).ok_or_else(|| {
-        miette!(
-            help = format!(
-                "set {} to the directory to use",
-                comline_components::COMPONENTS_ENV
-            ),
-            "there's nowhere to keep components: no home directory is known"
-        )
-    })
 }
 
 fn report(e: comline_components::Error) -> miette::Report {

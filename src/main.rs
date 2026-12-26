@@ -2,6 +2,7 @@ mod bounds_migration;
 mod changes;
 mod cli;
 mod commands;
+mod components;
 mod error;
 mod external;
 mod history;

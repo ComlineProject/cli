@@ -1,5 +1,5 @@
 //! Generators outside this binary: `generator = "<path>"` on a
-//! `[[generate.target]]`.
+//! `[[generate.target]]`, or an installed component ([`crate::components`]).
 //!
 //! An external generator speaks the generator protocol
 //! (`comline_codegen::protocol`): one CBOR [`Request`] on stdin, one CBOR
@@ -26,11 +26,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use comline_codegen::program::Program;
 use comline_codegen::protocol::{
     self, Description, FileOut, GenerateRequest, RenderRequest, Request, Response,
 };
 use comline_codegen::Registry;
-use miette::{miette, Result};
+use comline_core::package::build::cas::storage::Hash;
+use miette::{miette, IntoDiagnostic, Result, WrapErr};
 
 /// How long one call to a generator may take, unless the target sets
 /// `timeout` (in seconds).
@@ -46,9 +48,9 @@ pub const STDERR_CAP: usize = 64 * 1024;
 #[cfg(feature = "gen-wasm")]
 pub const WASM_MEMORY: usize = 1024 * 1024 * 1024;
 
-/// A generator at a path, not yet run.
+/// A generator or renderer outside this binary, not yet run.
 pub struct External {
-    /// What messages call it: the file name.
+    /// What messages call it: the file name, or the component's name.
     pub name: String,
     path: PathBuf,
     timeout: Duration,
@@ -62,9 +64,17 @@ enum Runner {
 }
 
 impl External {
-    /// The generator at `path` (already absolute). A `.wasm` is read and
-    /// validated here, once, for every call after.
-    pub fn open(path: &Path, timeout: Duration) -> Result<Self> {
+    /// The generator or renderer `program`, by its path (already absolute) or
+    /// by its name as an installed component. A `.wasm` is read and validated
+    /// here, once, for every call after.
+    pub fn open(program: &Program, timeout: Duration) -> Result<Self> {
+        match program {
+            Program::Path(path) => External::file(path, timeout),
+            Program::Installed(named) => crate::components::open(named, timeout),
+        }
+    }
+
+    fn file(path: &Path, timeout: Duration) -> Result<Self> {
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -123,6 +133,18 @@ impl External {
         Err(miette!(
             "this build of comline can't run `{name}`: it was built without the `gen-wasm` feature"
         ))
+    }
+
+    /// Its file's hash.
+    pub fn hash(&self) -> Result<String> {
+        match &self.runner {
+            Runner::Native => std::fs::read(&self.path)
+                .map(|bytes| Hash::from_bytes(&bytes).to_hex())
+                .into_diagnostic()
+                .wrap_err_with(|| format!("failed to read `{}`", self.path.display())),
+            #[cfg(feature = "gen-wasm")]
+            Runner::Wasm(compiled) => Ok(compiled.hash.to_hex()),
+        }
     }
 
     /// One request, one response.
