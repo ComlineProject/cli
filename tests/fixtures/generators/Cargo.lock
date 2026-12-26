@@ -109,6 +109,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "comline-codegen-typescript"
+version = "0.1.0"
+source = "git+https://github.com/ComlineProject/comline-typescript?rev=d65e425545841849bd54512f9f10db4f1902573f#d65e425545841849bd54512f9f10db4f1902573f"
+dependencies = [
+ "comline-codegen",
+ "comline-core",
+ "eyre",
+]
+
+[[package]]
 name = "comline-core"
 version = "0.1.0"
 source = "git+https://github.com/ComlineProject/core?rev=cdc216989edeca90938ae4a02983d1f6547227bc#cdc216989edeca90938ae4a02983d1f6547227bc"
@@ -170,6 +180,7 @@ version = "0.0.0"
 dependencies = [
  "comline-codegen",
  "comline-codegen-rust",
+ "comline-codegen-typescript",
  "comline-doc-html",
  "comline-doc-markdown",
 ]

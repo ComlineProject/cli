@@ -52,25 +52,19 @@ comline-core = { git = "https://github.com/ComlineProject/core", rev = "cdc21698
 # a commit on the same `comline-core` rev as above, so there's one core and
 # the compiler's own grammar.
 comline-formatter = { git = "https://github.com/ComlineProject/formatter", rev = "e9c188182996d25e25e4af6c9791e63578440dfc" }
-# All three pinned to revs that agree on one `comline-codegen`, and bumped
-# together: comline-rust and comline-typescript's codegen crates consume
-# `comline-codegen`'s types, so the rev below must be byte-identical to the
-# one *they* pin - Cargo only unifies a git dependency across identical rev
-# strings, and two copies of `GenRequest` are two incompatible types.
+# The generators themselves aren't here: they're components, installed on their
+# own (src/offer.rs). `tests/fixtures/generators` pins the ones the tests run.
 comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "62e452bf4d3eee0d556170210cc6f1d7a50bf51f" }
 # The installed generators and renderers (`comline component`), in the store the
 # language server reads too. Same generation rev as `comline-codegen`.
 comline-components = { git = "https://github.com/ComlineProject/generation", rev = "62e452bf4d3eee0d556170210cc6f1d7a50bf51f" }
 # The official Markdown and HTML documentation renderers (`comline doc`),
-# linked in like the official generators. Same generation rev as
-# `comline-codegen`.
+# built in. Same generation rev as `comline-codegen`.
 comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "62e452bf4d3eee0d556170210cc6f1d7a50bf51f" }
 comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "62e452bf4d3eee0d556170210cc6f1d7a50bf51f" }
 # Generating a package on disk: its history, the versions a target selects,
 # and the dependencies it links. Same generation rev as `comline-codegen`.
 comline-codegen-pipeline = { git = "https://github.com/ComlineProject/generation", rev = "62e452bf4d3eee0d556170210cc6f1d7a50bf51f" }
-comline-codegen-rust = { git = "https://github.com/ComlineProject/comline-rust", rev = "a966bd84e856d237d3fea251d0ecb15559d5db2c", optional = true }
-comline-codegen-typescript = { git = "https://github.com/ComlineProject/comline-typescript", rev = "d65e425545841849bd54512f9f10db4f1902573f", optional = true }
 # `comline conformance`: the conformance runner (corpus loading, judging,
 # profile proofs) and its case format, a public spec. Pinned by git rev.
 comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "f54da6a6c84d82278e38ffcddb38e98b7fb59804" }
@@ -97,15 +91,10 @@ flate2 = "1"
 tar = { version = "0.4", default-features = false }
 
 [features]
-# Which language generators are compiled in. Drop one to shed its whole
-# dependency tree from the build. A build with neither can compile but
-# `comline generation` will find no generator.
-default = ["gen-rust", "gen-typescript", "gen-wasm"]
-gen-rust = ["dep:comline-codegen-rust"]
-gen-typescript = ["dep:comline-codegen-typescript"]
-# Running `.wasm` generators in wasmi. Without it, a `generator` path
-# to a `.wasm` is an error naming the feature; native executables still run.
-# So does downloading them, since installing one runs it once.
+default = ["gen-wasm"]
+# Running `.wasm` generators in wasmi, which is what every installed one is, and
+# downloading them. Without it only a `generator` path to a native executable
+# generates; a `.wasm` is an error naming the feature.
 gen-wasm = ["dep:wasmi", "dep:getrandom", "dep:ureq", "dep:rustls", "dep:rustls-native-certs"]
 
 [target.'cfg(unix)'.dependencies]

@@ -25,6 +25,9 @@ comline package build       # compile + freeze version 0.1.0-dev.1
 comline generation          # write generated code for each configured target
 ```
 
+The generators aren't part of `comline`. The first command that needs one offers to
+install it; in CI, install it first with `comline component add comline/rust`.
+
 ## Commands
 
 | Command | What it does |
@@ -92,16 +95,15 @@ demand.
 ## Development
 
 ```bash
-rustup target add wasm32-wasip1   # the external-generator tests build a .wasm generator
+rustup target add wasm32-wasip1   # the tests build and install .wasm generators
 cargo test
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 ```
 
-Cargo features: `gen-rust` and `gen-typescript` compile in the built-in
-generators, and `gen-wasm` runs external `.wasm` generators in wasmi
-(`generator = "<path>"` on a `[[generate.target]]`, see [docs/cli.md](docs/cli.md)).
-All three are on by default.
+The `gen-wasm` cargo feature, on by default, downloads generators and runs them in
+wasmi. Without it, only a native executable that `comline.toml` names generates
+(see [docs/cli.md](docs/cli.md)).
 
 Man pages and completion scripts for all shells are generated into `OUT_DIR`
 (`target/.../build/comline-*/out/{man,completions}/`) on every build.
@@ -110,7 +112,7 @@ Man pages and completion scripts for all shells are generated into `OUT_DIR`
 
 The `comline` CLI is licensed under the **GNU General Public License v3.0 only**
 ([LICENSE](LICENSE) or <https://www.gnu.org/licenses/gpl-3.0.html>) — it links
-`comline-core` and the code generators, which are GPL.
+`comline-core`, which is GPL. So are the code generators it installs.
 
 Copyleft covers the *toolchain*, not what you build with it. Running `comline
 generation` no more licenses your project than compiling it with GCC does; the

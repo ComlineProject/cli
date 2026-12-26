@@ -13,9 +13,9 @@
 //!
 //! The generation itself is `comline_codegen_pipeline::generate`'s: it plans
 //! every file of every target, and of each linked dependency's crate. This
-//! command runs external generators for it ([`CliHost`]), shows what happens,
-//! and writes the plan once all of it generated, so a failure leaves nothing
-//! half written.
+//! command runs the generators for it ([`CliHost`]), none of which is built in,
+//! shows what happens, and writes the plan once all of it generated, so a
+//! failure leaves nothing half written.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -33,23 +33,6 @@ use miette::{IntoDiagnostic, Result, WrapErr};
 use crate::commands::locate;
 use crate::external::External;
 use crate::{components, error, offer, ui, watch};
-
-/// The generator registry, composed from the per-language `comline-codegen-*`
-/// crates this CLI was built with — one `register()` per crate, each behind its
-/// `gen-<lang>` cargo feature (both on by default). A build without a feature
-/// never compiles that generator crate or its dependency tree.
-pub(crate) fn generator_registry() -> Registry {
-    #[allow(unused_mut)]
-    let mut registry = Registry::new();
-
-    #[cfg(feature = "gen-rust")]
-    comline_codegen_rust::register(&mut registry);
-
-    #[cfg(feature = "gen-typescript")]
-    comline_codegen_typescript::register(&mut registry);
-
-    registry
-}
 
 pub fn run(
     work_dir: &Path,
@@ -73,13 +56,12 @@ pub fn run(
 }
 
 fn generate_once(located: Located, overrides: &Overrides, dry_run: bool, list: bool) -> Result<()> {
-    let registry = generator_registry();
     let mut host = CliHost {
         dry_run,
         externals: Vec::new(),
         spinner: None,
     };
-    let generated = generate::generate_package(located, overrides, &registry, &mut host);
+    let generated = generate::generate_package(located, overrides, &Registry::new(), &mut host);
     if let Some(spinner) = host.spinner.take() {
         ui::finish_spinner(spinner);
     }
@@ -221,14 +203,10 @@ impl Host for CliHost {
     fn default_generator(
         &mut self,
         language: &str,
-        builtin: Option<&str>,
+        _builtin: Option<&str>,
     ) -> Result<Option<Program>> {
-        let found = components::default_generator(language, builtin)?;
-        if found.is_some() || builtin.is_some() {
-            return Ok(found);
-        }
         offer::for_language(language)?;
-        components::default_generator(language, builtin)
+        components::default_generator(language)
     }
 
     fn event(&mut self, event: Event) {

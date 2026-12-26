@@ -30,8 +30,8 @@ jobs:
       contents: read
     uses: ComlineProject/.github/.github/workflows/rust-ci.yml@1b17b628f69d8a613507009f25db731fea19bb4d # main, no release tag yet
     with:
-      # The external-generator tests build their fixture generators for
-      # wasm32-wasip1 (tests/cli/external.rs).
+      # The tests build the generators they install for wasm32-wasip1
+      # (tests/cli/external.rs).
       targets: wasm32-wasip1
 
   # Stays a local job: the CI images have neither rustfmt nor clippy, which
@@ -61,7 +61,7 @@ jobs:
       - name: clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: clippy (without gen-wasm)
-        run: cargo clippy --all-targets --no-default-features --features gen-rust,gen-typescript -- -D warnings
+        run: cargo clippy --all-targets --no-default-features -- -D warnings
       - name: rustfmt (fixture generators)
         run: cargo fmt --check --manifest-path tests/fixtures/generators/Cargo.toml
       - name: rustfmt (fixture conformance implementations)

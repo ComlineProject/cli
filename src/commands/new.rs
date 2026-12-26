@@ -205,8 +205,8 @@ fn offer_generator() {
 /// The language a new package declares: Rust at its generator's floor, the
 /// oldest toolchain it generates for. That's the widest promise, and a
 /// consumer can raise a version but never lower it, so a higher one would
-/// shut older toolchains out for good. A binary built without Rust
-/// scaffolds the first language it has.
+/// shut older toolchains out for good. With other generators installed
+/// and not Rust's, it's the first language they have.
 fn scaffold_language() -> String {
     let targets = components::generators().targets();
     targets

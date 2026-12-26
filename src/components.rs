@@ -13,7 +13,6 @@ use comline_components::{default_root, Error, Installed, Name, Store, COMPONENTS
 use miette::{miette, Result};
 use semver::Version;
 
-use crate::commands::generation::generator_registry;
 use crate::external::External;
 use crate::offer;
 use crate::ui;
@@ -76,19 +75,11 @@ pub fn open(named: &program::Installed, timeout: Duration) -> Result<External> {
     External::wasm(name.as_str(), &wasm, timeout)
 }
 
-/// What's installed for `language` in place of the built-in generator, whose
-/// version is `builtin`.
-pub fn default_generator(language: &str, builtin: Option<&str>) -> Result<Option<Program>> {
-    default("generator", builtin, |store, builtin| {
-        store.default_generator(language, builtin)
+/// What's installed for `language`, for a target that names no generator.
+pub fn default_generator(language: &str) -> Result<Option<Program>> {
+    default("generator", None, |store, _| {
+        store.default_generator(language, None)
     })
-}
-
-/// [`default_generator`] in place of this binary's own.
-pub fn default_for_target(language: &str) -> Result<Option<Program>> {
-    let builtin = generator_registry();
-    let builtin = builtin.generators().find(|g| g.language == language);
-    default_generator(language, builtin.map(|g| g.version))
 }
 
 /// What's installed for `format` in place of the built-in renderer.
@@ -110,7 +101,7 @@ fn default(
     let builtin = builtin
         .map(Version::parse)
         .transpose()
-        .map_err(|e| miette!("a built-in generator or renderer has no proper version: {e}"))?;
+        .map_err(|e| miette!("a built-in renderer has no proper version: {e}"))?;
     let found = choose(&store, builtin.as_ref()).map_err(|e| {
         miette!(
             help = format!(
@@ -127,14 +118,13 @@ fn default(
     }))
 }
 
-/// Every generator a target can get without naming one, built in or installed:
-/// for what each supports. Only the built-in ones generate from here.
+/// Every generator a target can get without naming one, for what each supports.
+/// They don't generate from here.
 pub fn generators() -> Registry {
-    let builtin = generator_registry();
     let Some(store) = usable() else {
-        return builtin;
+        return Registry::new();
     };
-    let (registry, problems) = store.generators(&builtin);
+    let (registry, problems) = store.generators(&Registry::new());
     // The others were warned about already.
     let ambiguous = |e: &Error| matches!(e, Error::Ambiguous { .. });
     warn(&problems.into_iter().filter(ambiguous).collect::<Vec<_>>());

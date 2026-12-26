@@ -302,7 +302,7 @@ pub fn show(work_dir: &Path, config: Option<&Path>) -> Result<()> {
                 ui::detail(format!("package_versions: {}", versions(&t.versions)));
                 let generator = match &t.generator {
                     Some(named) => Ok(Some(named.clone())),
-                    None => components::default_for_target(&t.language),
+                    None => components::default_generator(&t.language),
                 };
                 match generator {
                     Ok(Some(Program::Path(path))) => ui::detail(format!(

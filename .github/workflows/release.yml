@@ -292,6 +292,20 @@ jobs:
           ./comline-"$TARGET"/comline --version | tee version.txt
           # build.rs embeds the commit; "unknown" means it could not read git.
           ! grep -q 'commit-hash: unknown' version.txt
+      # A new user's first steps. No generator is built in, so this downloads
+      # Comline's own from its latest release.
+      - name: Install a generator and generate
+        env:
+          COMLINE_COMPONENTS: ${{ runner.temp }}/components
+        run: |
+          comline="$PWD/comline-$TARGET/comline"
+          cd "$RUNNER_TEMP"
+          "$comline" component add comline/rust
+          "$comline" package new smoke
+          cd smoke
+          "$comline" package build
+          "$comline" generation
+          ls -l generated/rust/greeting.rs
       - name: Statically linked
         run: |
           bin="comline-$TARGET/comline"

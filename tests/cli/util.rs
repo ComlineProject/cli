@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use assert_cmd::Command;
 
@@ -12,15 +13,38 @@ use assert_cmd::Command;
 /// `Command::cargo_bin`).
 ///
 /// Git dependencies go to [`test_cache`], never the user's own cache, and the
-/// user's own components aren't seen.
+/// installed components are [`test_components`], never the user's own.
 pub fn comline_cmd() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_comline"));
     command.env("COMLINE_CACHE", test_cache());
-    command.env(
-        "COMLINE_COMPONENTS",
-        Path::new(env!("CARGO_TARGET_TMPDIR")).join("comline-components"),
-    );
+    command.env("COMLINE_COMPONENTS", test_components());
     command
+}
+
+/// The store every `comline` run under test has, unless it names another:
+/// Comline's own Rust and TypeScript generators, from the fixtures. Made anew by
+/// each test run. Empty in a build that can't install any.
+pub fn test_components() -> &'static Path {
+    static INSTALLED: OnceLock<PathBuf> = OnceLock::new();
+    INSTALLED.get_or_init(|| {
+        let store = Path::new(env!("CARGO_TARGET_TMPDIR")).join("comline-components");
+        if store.exists() {
+            fs::remove_dir_all(&store).unwrap();
+        }
+        #[cfg(feature = "gen-wasm")]
+        for (bin, name) in [
+            ("real", "comline/rust"),
+            ("typescript", "comline/typescript"),
+        ] {
+            Command::new(env!("CARGO_BIN_EXE_comline"))
+                .env("COMLINE_COMPONENTS", &store)
+                .args(["component", "add", "--name", name])
+                .arg(crate::external::built().1.join(format!("{bin}.wasm")))
+                .assert()
+                .success();
+        }
+        store
+    })
 }
 
 /// The shared cache (`COMLINE_CACHE`) every `comline` run under test fetches

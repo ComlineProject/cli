@@ -26,6 +26,7 @@ fn on_a_terminal(project: &Path, args: &[&str]) -> OsSession {
     command
         .current_dir(project)
         .env("COMLINE_CACHE", crate::util::test_cache())
+        .env("COMLINE_COMPONENTS", crate::util::test_components())
         .arg("--plain")
         .args(args);
     on_terminal(command)

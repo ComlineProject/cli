@@ -171,3 +171,39 @@ fn rejects_an_unconfigured_target() {
             "no code-generation target matches `python`",
         ));
 }
+
+/// Files among the sources are told apart by their generator's extension, so
+/// without it they stay, and the run says so.
+#[test]
+fn files_among_the_sources_stay_without_their_generator() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = fixture_project(temp.path());
+    let clean = || {
+        let mut command = comline_cmd();
+        command.current_dir(&project);
+        command.args(["generation", "clean", "--target", "rust"]);
+        command
+    };
+    std::fs::write(
+        project.join("comline.toml"),
+        "[generate]\nout = \".\"\n[[generate.target]]\nlanguage = \"rust\"\n",
+    )
+    .unwrap();
+    comline_cmd()
+        .current_dir(&project)
+        .arg("generation")
+        .assert()
+        .success();
+    let before = crate::external::tree(&project);
+    clean()
+        .env("COMLINE_COMPONENTS", temp.path().join("none"))
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("left the generated rust files"));
+    assert!(before == crate::external::tree(&project));
+    clean()
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("removed"));
+    assert!(before != crate::external::tree(&project));
+}

@@ -1,5 +1,6 @@
 //! A generator that a command needs and that isn't installed: say so, and offer
-//! to install it (docs: proposals/components).
+//! to install it (docs: proposals/components). None is built in, so that's every
+//! first use.
 //!
 //! Only Comline's own are offered. Nothing is installed without a yes: with no
 //! terminal to ask on, as in CI, the command stops and says what to run.

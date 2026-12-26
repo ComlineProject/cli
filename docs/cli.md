@@ -664,9 +664,9 @@ generator = { name = "acme/go", version = "0.2.0" }   # `version` is optional
 
 Without a `version` it's the newest one installed. Where nothing is named:
 
-- **Comline's own component** (`comline/…`) takes the place of the generator or
-  renderer built into `comline`, unless the built-in one is newer or the component
-  needs another version of `comline`.
+- **Comline's own component** (`comline/…`) is used, in its newest version that
+  this `comline` can run. No generator is built into `comline`. The Markdown and
+  HTML renderers are, and an installed one takes their place when it's newer.
 - **Anyone else's** is used only for a language or format that Comline has none
   for, so installing one never changes what other projects generate. If two
   offer the same one, `comline.toml` has to name one of them.
@@ -676,8 +676,7 @@ show` says which each target gets. `package build` and `comline targets` go by
 the same choice. A component that changed since it was installed isn't run.
 
 **When one is missing.** Comline releases a generator for Rust and one for
-TypeScript. When a command needs one of them and it's neither built into
-`comline` nor installed, you're asked:
+TypeScript. The first time a command needs one of them, you're asked:
 
 ```
 Install comline/rust 0.1.0 (598 KB)? [Y/n]
@@ -689,6 +688,13 @@ without an answer. With no terminal, as in CI, they stop (exit `2`) before
 downloading anything and print the `comline component add` line to run. `package
 new` and `package init` print it and carry on. Anyone else's component is never
 offered.
+
+So a CI job installs what its package generates first. With a version, it stays the
+same one until you change it:
+
+```bash
+comline component add comline/rust --version 0.1.0
+```
 
 - `add <name>` downloads a release and installs it: the newest this `comline` can
   use, or exactly `--version`. A pre-release is only taken by its version. The
@@ -814,8 +820,9 @@ flatten  = true   # crate lands at out/ directly, not out/rust/
 — flattening a shared `out` across several `lib` targets would land two
 crates in the same directory.
 
-**External generators.** A target can use a generator outside this binary: an
-[installed component](#comline-component), or a file:
+**Generators.** None is built in: a target uses the
+[installed component](#comline-component) for its language, another component it
+names, or a file:
 
 ```toml
 [[generate.target]]
@@ -830,7 +837,7 @@ stdout. `comline` asks it to describe itself first, and refuses one whose
 protocol version or IR format it doesn't share, naming both sides, or one that
 doesn't offer the target's language at its version. `language` picks among the
 languages it offers and must still be one `config.idp` declares; `lang_version`
-applies as for a built-in.
+applies as for any other.
 
 - A **`.wasm`** runs in wasmi, an interpreter (cargo feature `gen-wasm`, on by
   default), sandboxed: no directories, no environment variables, no network,
@@ -846,9 +853,6 @@ applies as for a built-in.
   components, no absolute paths, no drive or UNC prefixes (`:`, `\`), no empty
   components, no NUL. A response with any bad path is refused whole, and
   nothing from it is written.
-
-The built-in generators answer the same protocol in process, so their output
-goes through the same checks.
 
 **Which versions.** `package_versions = "latest"` (the default) generates the
 working tree — no `.comline/` read. `"all"` generates every committed version in
