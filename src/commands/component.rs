@@ -76,11 +76,8 @@ fn add_released(name: &Name, add: &Add) -> Result<()> {
         ui::note(format!("not the newest: this comline can't use {newer}"));
     }
 
-    let store = store()?;
-    let found = store.find(name, Some(&manifest.version));
-    let installed = found.filter(|c| c.manifest.hash == manifest.hash && c.wasm().is_ok());
     check_expected(expected.as_ref(), &manifest.hash)?;
-    if installed.is_none()
+    if intact(&release)?.is_none()
         && !source.official
         && expected.is_none()
         && !accepted(&source, &release)?
@@ -88,12 +85,24 @@ fn add_released(name: &Name, add: &Add) -> Result<()> {
         ui::note("Cancelled: nothing was installed");
         return Ok(());
     }
+    download(release, add.symbols.is_some())
+}
 
+/// `release` as it's installed already, undamaged.
+fn intact(release: &Release) -> Result<Option<Installed>> {
+    let manifest = &release.manifest;
+    let found = store()?.find(&manifest.name, Some(&manifest.version));
+    Ok(found.filter(|c| c.manifest.hash == manifest.hash && c.wasm().is_ok()))
+}
+
+/// Downloads what isn't here yet of `release`, `with_symbols` or not, and
+/// installs it. Whether it may be is settled before.
+pub fn download(release: Release, with_symbols: bool) -> Result<()> {
+    let installed = intact(&release)?;
+    let manifest = &release.manifest;
     let downloading = |what: &str, size: String| {
-        ui::spinner(format!(
-            "downloading {name} {}{what}{size}",
-            manifest.version
-        ))
+        let (name, version) = (&manifest.name, &manifest.version);
+        ui::spinner(format!("downloading {name} {version}{what}{size}"))
     };
     let wasm = match &installed {
         Some(installed) => installed.wasm().map_err(report)?,
@@ -104,17 +113,16 @@ fn add_released(name: &Name, add: &Add) -> Result<()> {
             wasm?
         }
     };
-    let symbols = match add.symbols {
-        Some(_) if !installed.as_ref().is_some_and(Installed::has_symbols) => {
-            let shown = downloading("'s debug symbols", String::new());
-            let symbols = release.symbols();
-            ui::finish_spinner(shown);
-            Some(symbols?)
-        }
-        _ => None,
+    let symbols = if with_symbols && !installed.as_ref().is_some_and(Installed::has_symbols) {
+        let shown = downloading("'s debug symbols", String::new());
+        let symbols = release.symbols();
+        ui::finish_spinner(shown);
+        Some(symbols?)
+    } else {
+        None
     };
     install(Ready {
-        name: name.clone(),
+        name: manifest.name.clone(),
         wasm,
         stated: Some(release.manifest),
         symbols,

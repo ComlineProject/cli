@@ -675,6 +675,21 @@ Without a `version` it's the newest one installed. Where nothing is named:
 show` says which each target gets. `package build` and `comline targets` go by
 the same choice. A component that changed since it was installed isn't run.
 
+**When one is missing.** Comline releases a generator for Rust and one for
+TypeScript. When a command needs one of them and it's neither built into
+`comline` nor installed, you're asked:
+
+```
+Install comline/rust 0.1.0 (598 KB)? [Y/n]
+```
+
+`package new`, `package init`, `package build` and `generation` ask, and
+`generation` also asks for one that `comline.toml` names. Nothing is installed
+without an answer. With no terminal, as in CI, they stop (exit `2`) before
+downloading anything and print the `comline component add` line to run. `package
+new` and `package init` print it and carry on. Anyone else's component is never
+offered.
+
 - `add <name>` downloads a release and installs it: the newest this `comline` can
   use, or exactly `--version`. A pre-release is only taken by its version. The
   file has to match the hash in its release.
@@ -1224,7 +1239,7 @@ Exit codes are stable for scripting and CI:
 |---|---|
 | `0` | success |
 | `1` | the command ran but failed — invalid schema, unresolved `diff` argument, a generator or filesystem error |
-| `2` | a precondition was not met — the directory is not a Comline package, nothing has been built yet, `store reset` or `store prune` was not confirmed, or the store in `.comline/` can't be used as it is (see [`comline store`](#comline-store)). `clap` also exits `2` for usage errors. `comline store migrate --check` uses `2` for "would migrate" and `3` for "would be refused". |
+| `2` | a precondition was not met — the directory is not a Comline package, nothing has been built yet, `store reset` or `store prune` was not confirmed, a [generator](#comline-component) is needed and not installed, or the store in `.comline/` can't be used as it is (see [`comline store`](#comline-store)). `clap` also exits `2` for usage errors. `comline store migrate --check` uses `2` for "would migrate" and `3` for "would be refused". |
 
 ```bash
 if ! comline package check --quiet; then

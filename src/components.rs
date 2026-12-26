@@ -15,6 +15,7 @@ use semver::Version;
 
 use crate::commands::generation::generator_registry;
 use crate::external::External;
+use crate::offer;
 use crate::ui;
 
 /// The store, for the commands that manage it.
@@ -52,14 +53,18 @@ pub fn open(named: &program::Installed, timeout: Duration) -> Result<External> {
         Version::parse(v).map_err(|e| miette!("`{name}`: `{v}` isn't a component's version: {e}"))
     });
     let version = version.transpose()?;
-    let Some(found) = store()?.find(&name, version.as_ref()) else {
+    let missing = format!("`{}` isn't installed", Program::Installed(named.clone()));
+    let mut found = store()?.find(&name, version.as_ref());
+    if found.is_none() && offer::component(&name, version.as_ref(), missing.clone())? {
+        found = store()?.find(&name, version.as_ref());
+    }
+    let Some(found) = found else {
         return Err(miette!(
             help = format!(
-                "install it with `comline component add <file> --name {name}`; `comline component \
-                 list` shows what's installed"
+                "install it with `comline component add {name} --from <repository>`, or from a \
+                 file; `comline component list` shows what's installed"
             ),
-            "`{}` isn't installed",
-            Program::Installed(named.clone())
+            "{missing}"
         ));
     };
     let wasm = found.wasm().map_err(|e| {

@@ -242,7 +242,7 @@ fn add(temp: &Path, bin: &str, name: &str) {
 }
 
 /// `comline <args>` in the project in `temp`, with the store in `temp`.
-fn in_project(temp: &Path, args: &[&str]) -> Command {
+pub fn in_project(temp: &Path, args: &[&str]) -> Command {
     let mut command = comline_cmd();
     command
         .current_dir(temp.join("proj"))
