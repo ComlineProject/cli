@@ -7,6 +7,9 @@
 //! list comes from `[[generate.target]]` there, or — if none is listed — from
 //! `code_generation.languages` in `config.idp`.
 //!
+//! A target whose `generator` isn't set takes the one its packages were proven
+//! with (`comline generation pin`), or else Comline's own that is installed.
+//!
 //! `package_versions = "latest"` (the default) generates the working tree with
 //! `compile_package` — no `.comline/` write, no version bump. `"all"` or an
 //! explicit list reads committed versions from the CAS chain instead.
@@ -23,10 +26,12 @@ use std::time::Duration;
 use comline_codegen::config::Overrides;
 use comline_codegen::program::Program;
 use comline_codegen::protocol::{Description, GenerateRequest, Response};
+use comline_codegen::targets::Proven;
 use comline_codegen::{Mode, Registry};
 use comline_codegen_pipeline::generate::{self, Described, Event, Host, Plan};
 use comline_codegen_pipeline::locate::Located;
 use comline_components::Installed;
+use comline_core::package::config::ir::frozen::ProvenGenerator;
 use comline_core::schema::idl::constants::SCHEMA_EXTENSION;
 use indicatif::ProgressBar;
 use miette::{IntoDiagnostic, Result, WrapErr};
@@ -72,7 +77,7 @@ fn generate_once(located: Located, overrides: &Overrides, flags: &Flags) -> Resu
         allowed: flags.allow_unsafe.clone(),
         externals: Vec::new(),
         spinner: None,
-        proving: None,
+        proving: false,
     };
     let generated = generate::generate_package(located, overrides, &Registry::new(), &mut host);
     if let Some(spinner) = host.spinner.take() {
@@ -107,10 +112,15 @@ pub fn prove(
         allowed: allowed.to_vec(),
         externals: Vec::new(),
         spinner: None,
-        proving: Some(components::program(generator)),
+        proving: true,
     };
+    // Named, so that what the packages name now doesn't choose.
+    let named = format!(
+        "[[generate.target]]\nlanguage = \"{language}\"\ngenerator = {}\n",
+        components::program(generator).toml()
+    );
     let located = Located {
-        toml: Default::default(),
+        toml: toml::from_str(&named).into_diagnostic()?,
         file: None,
         dir: dir.clone(),
         package: dir,
@@ -213,9 +223,9 @@ struct CliHost {
     externals: Vec<((Program, Duration), (External, Description))>,
     /// Shown while a package's schemas compile.
     spinner: Option<ProgressBar>,
-    /// The generator that a run is only to try ([`prove`]), whichever is the
-    /// default. Such a run shows only its warnings.
-    proving: Option<Program>,
+    /// Whether the run is only to try a generator ([`prove`]). Such a run shows
+    /// only its warnings.
+    proving: bool,
 }
 
 impl CliHost {
@@ -249,6 +259,7 @@ impl Host for CliHost {
         Ok(Described {
             name: generator.name.clone(),
             description: description.clone(),
+            hash: Some(format!("blake3:{}", generator.hash()?)),
         })
     }
 
@@ -267,16 +278,22 @@ impl Host for CliHost {
         language: &str,
         _builtin: Option<&str>,
     ) -> Result<Option<Program>> {
-        if let Some(generator) = &self.proving {
-            return Ok(Some(generator.clone()));
-        }
         offer::for_language(language)?;
         components::default_generator(language)
     }
 
+    fn proven_generator(
+        &mut self,
+        language: &str,
+        proven: &ProvenGenerator,
+    ) -> Result<Option<Program>> {
+        components::proven(language, proven).map(Some)
+    }
+
     fn event(&mut self, event: Event) {
         match event {
-            Event::Package(_) | Event::Note(_) if self.proving.is_some() => {}
+            Event::Package(_) | Event::Note(_) | Event::ProvenWithAnother { .. }
+                if self.proving => {}
             Event::Package(dir) => ui::step(format!(
                 "Generating code{}{}",
                 ui::at_path(&dir),
@@ -294,12 +311,35 @@ impl Host for CliHost {
             }
             Event::Warning(warning) => ui::warn(warning),
             Event::Note(note) => ui::note(note),
+            Event::ProvenWithAnother {
+                language,
+                generator,
+                packages,
+            } => {
+                ui::warn(format!(
+                    "{language}: {generator} isn't what these packages were proven with, so what \
+                     they guarantee doesn't cover this output:"
+                ));
+                for Proven { package, generator } in packages {
+                    ui::detail(format!(
+                        "{package}: {} {} ({})",
+                        generator.name,
+                        generator.version,
+                        short(&generator.hash)
+                    ));
+                }
+            }
         }
     }
 
     fn quiet(&self) -> bool {
         !ui::verbose()
     }
+}
+
+/// Enough of a hash to tell two files of one version apart.
+fn short(hash: &str) -> &str {
+    hash.get(.."blake3:".len() + 12).unwrap_or(hash)
 }
 
 fn write_file(dest: &Path, contents: &[u8]) -> Result<()> {

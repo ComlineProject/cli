@@ -127,7 +127,7 @@ impl Built {
     }
 
     /// The same, stating another `version`, which has to be as long.
-    fn at(temp: &Path, name: &str, version: &str) -> Self {
+    pub fn at(temp: &Path, name: &str, version: &str) -> Self {
         let temp = temp.join(format!("build-{}-{version}", name.replace('/', "-")));
         fs::create_dir(&temp).unwrap();
         let generator = wasm(&temp, "real");
