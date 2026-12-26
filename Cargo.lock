@@ -404,7 +404,7 @@ source = "git+https://github.com/ComlineProject/specification?rev=a9f9485169d90e
 [[package]]
 name = "comline-catalog"
 version = "0.11.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=f54da6a6c84d82278e38ffcddb38e98b7fb59804#f54da6a6c84d82278e38ffcddb38e98b7fb59804"
+source = "git+https://github.com/ComlineProject/runtime?rev=b57fcf1f69f714d1a8b02eb2588732c424075a77#b57fcf1f69f714d1a8b02eb2588732c424075a77"
 
 [[package]]
 name = "comline-codegen"
@@ -523,9 +523,10 @@ dependencies = [
 [[package]]
 name = "comline-runtime"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=f54da6a6c84d82278e38ffcddb38e98b7fb59804#f54da6a6c84d82278e38ffcddb38e98b7fb59804"
+source = "git+https://github.com/ComlineProject/runtime?rev=b57fcf1f69f714d1a8b02eb2588732c424075a77#b57fcf1f69f714d1a8b02eb2588732c424075a77"
 dependencies = [
  "bytemuck",
+ "portable-atomic",
  "rmp",
  "rmp-serde",
  "serde",
@@ -535,11 +536,10 @@ dependencies = [
 [[package]]
 name = "comline-runtime-conformance"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=f54da6a6c84d82278e38ffcddb38e98b7fb59804#f54da6a6c84d82278e38ffcddb38e98b7fb59804"
+source = "git+https://github.com/ComlineProject/runtime?rev=b57fcf1f69f714d1a8b02eb2588732c424075a77#b57fcf1f69f714d1a8b02eb2588732c424075a77"
 dependencies = [
- "comline-catalog 0.11.0 (git+https://github.com/ComlineProject/runtime?rev=f54da6a6c84d82278e38ffcddb38e98b7fb59804)",
+ "comline-catalog 0.11.0 (git+https://github.com/ComlineProject/runtime?rev=b57fcf1f69f714d1a8b02eb2588732c424075a77)",
  "comline-runtime",
- "langsframew-runner",
  "serde",
  "serde_json",
 ]
@@ -1121,15 +1121,6 @@ checksum = "07293a4e297ac234359b510362495713f75ea345d5307140414f20c69ffeb087"
 dependencies = [
  "bitflags 2.13.1",
  "libc",
-]
-
-[[package]]
-name = "langsframew-runner"
-version = "0.7.0"
-source = "git+https://github.com/Kinflou/langsframew?tag=v0.7.0#2637d7d2365be4631e1484ae30772f10634b81e9"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]
