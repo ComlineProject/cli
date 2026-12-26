@@ -26,6 +26,7 @@ use comline_codegen::protocol::{Description, GenerateRequest, Response};
 use comline_codegen::{Mode, Registry};
 use comline_codegen_pipeline::generate::{self, Described, Event, Host, Plan};
 use comline_codegen_pipeline::locate::Located;
+use comline_components::Installed;
 use comline_core::schema::idl::constants::SCHEMA_EXTENSION;
 use indicatif::ProgressBar;
 use miette::{IntoDiagnostic, Result, WrapErr};
@@ -71,6 +72,7 @@ fn generate_once(located: Located, overrides: &Overrides, flags: &Flags) -> Resu
         allowed: flags.allow_unsafe.clone(),
         externals: Vec::new(),
         spinner: None,
+        proving: None,
     };
     let generated = generate::generate_package(located, overrides, &Registry::new(), &mut host);
     if let Some(spinner) = host.spinner.take() {
@@ -85,6 +87,43 @@ fn generate_once(located: Located, overrides: &Overrides, flags: &Flags) -> Resu
         format!("Generated {written} file(s)")
     });
     Ok(())
+}
+
+/// Generates `package` for `language` with `generator`, as it's declared and
+/// without its `comline.toml`, and writes nothing: whether it can.
+pub fn prove(
+    package: &Path,
+    language: &str,
+    generator: &Installed,
+    allowed: &[String],
+) -> Result<()> {
+    let dir = package
+        .canonicalize()
+        .into_diagnostic()
+        .wrap_err_with(|| format!("couldn't read `{}`", package.display()))?;
+    let mut host = CliHost {
+        dry_run: true,
+        project: dir.clone(),
+        allowed: allowed.to_vec(),
+        externals: Vec::new(),
+        spinner: None,
+        proving: Some(components::program(generator)),
+    };
+    let located = Located {
+        toml: Default::default(),
+        file: None,
+        dir: dir.clone(),
+        package: dir,
+    };
+    let overrides = Overrides {
+        target: Some(language),
+        ..Default::default()
+    };
+    let generated = generate::generate_package(located, &overrides, &Registry::new(), &mut host);
+    if let Some(spinner) = host.spinner.take() {
+        ui::finish_spinner(spinner);
+    }
+    generated.map(drop).map_err(error::from_pipeline)
 }
 
 /// Write every file of `plan` and make its removals (none on a dry run), and
@@ -174,6 +213,9 @@ struct CliHost {
     externals: Vec<((Program, Duration), (External, Description))>,
     /// Shown while a package's schemas compile.
     spinner: Option<ProgressBar>,
+    /// The generator that a run is only to try ([`prove`]), whichever is the
+    /// default. Such a run shows only its warnings.
+    proving: Option<Program>,
 }
 
 impl CliHost {
@@ -225,12 +267,16 @@ impl Host for CliHost {
         language: &str,
         _builtin: Option<&str>,
     ) -> Result<Option<Program>> {
+        if let Some(generator) = &self.proving {
+            return Ok(Some(generator.clone()));
+        }
         offer::for_language(language)?;
         components::default_generator(language)
     }
 
     fn event(&mut self, event: Event) {
         match event {
+            Event::Package(_) | Event::Note(_) if self.proving.is_some() => {}
             Event::Package(dir) => ui::step(format!(
                 "Generating code{}{}",
                 ui::at_path(&dir),

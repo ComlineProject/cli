@@ -47,24 +47,24 @@ eyre = "0.6.8"
 # needs real I/O (git fetch, filesystem), so it's off by default for
 # `comline-core`'s wasm32 consumers (the playground editor, the language
 # server); the CLI is the one consumer that actually runs `comline package build`.
-comline-core = { git = "https://github.com/ComlineProject/core", rev = "cdc216989edeca90938ae4a02983d1f6547227bc", features = ["deps"] }
+comline-core = { git = "https://github.com/ComlineProject/core", rev = "17fd6237f08f20ae691b93a1ab23572b416b90e9", features = ["deps"] }
 # `comline fmt`, and the same formatter the language server runs. Pinned to
 # a commit on the same `comline-core` rev as above, so there's one core and
 # the compiler's own grammar.
-comline-formatter = { git = "https://github.com/ComlineProject/formatter", rev = "e9c188182996d25e25e4af6c9791e63578440dfc" }
+comline-formatter = { git = "https://github.com/ComlineProject/formatter", rev = "e09ab8b63cd4c7a2048fde0451c83c234de3c6e3" }
 # The generators themselves aren't here: they're components, installed on their
 # own (src/offer.rs). `tests/fixtures/generators` pins the ones the tests run.
-comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "143cf8ea78ac41871a465686b4f4dffbbf489858" }
+comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "d1f384d5dfc5e872fa75efd7dc5cd796293a0b7c" }
 # The installed generators and renderers (`comline component`), in the store the
 # language server reads too. Same generation rev as `comline-codegen`.
-comline-components = { git = "https://github.com/ComlineProject/generation", rev = "143cf8ea78ac41871a465686b4f4dffbbf489858" }
+comline-components = { git = "https://github.com/ComlineProject/generation", rev = "d1f384d5dfc5e872fa75efd7dc5cd796293a0b7c" }
 # The official Markdown and HTML documentation renderers (`comline doc`),
 # built in. Same generation rev as `comline-codegen`.
-comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "143cf8ea78ac41871a465686b4f4dffbbf489858" }
-comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "143cf8ea78ac41871a465686b4f4dffbbf489858" }
+comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "d1f384d5dfc5e872fa75efd7dc5cd796293a0b7c" }
+comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "d1f384d5dfc5e872fa75efd7dc5cd796293a0b7c" }
 # Generating a package on disk: its history, the versions a target selects,
 # and the dependencies it links. Same generation rev as `comline-codegen`.
-comline-codegen-pipeline = { git = "https://github.com/ComlineProject/generation", rev = "143cf8ea78ac41871a465686b4f4dffbbf489858" }
+comline-codegen-pipeline = { git = "https://github.com/ComlineProject/generation", rev = "d1f384d5dfc5e872fa75efd7dc5cd796293a0b7c" }
 # `comline conformance`: the conformance runner (corpus loading, judging,
 # profile proofs) and its case format, a public spec. Pinned by git rev.
 comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "f54da6a6c84d82278e38ffcddb38e98b7fb59804" }

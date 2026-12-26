@@ -234,7 +234,7 @@ fn a_damaged_entry_is_a_warning() {
     assert_eq!(listed(temp)["problems"].as_array().unwrap().len(), 1);
 }
 
-fn add(temp: &Path, bin: &str, name: &str) {
+pub fn add(temp: &Path, bin: &str, name: &str) {
     wasm(temp, bin);
     let file = format!("{bin}.wasm");
     component(temp, &["add", &file, "--name", name])

@@ -16,6 +16,7 @@ pub mod doc;
 pub mod fix;
 pub mod fmt;
 pub mod generation;
+pub mod generation_pin;
 pub mod inspect;
 pub mod list;
 pub mod new;

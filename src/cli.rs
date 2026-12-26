@@ -353,7 +353,8 @@ Examples:
   comline gen --target rust --out ./bindings
   comline generation --dependency-config shared=../shared/comline.async.toml
   comline generation --watch
-  comline generation clean"
+  comline generation clean
+  comline generation pin"
     )]
     Generation {
         /// Only generate for this language (e.g. `rust`); default: every configured target
@@ -1289,6 +1290,39 @@ Examples:
         /// Only remove this language's output (e.g. `rust`); default: every configured target
         #[arg(short, long, value_name = "LANG")]
         target: Option<String>,
+    },
+
+    /// Name the generators this package was proven with in `config.idp`
+    #[command(long_about = "\
+Run the installed generator for each language `config.idp` declares, over the \
+whole package and without writing what it generates, and then name that exact \
+generator in the language's entry: its name, version and hash. Nothing changes \
+unless every language works.
+
+The entry says what this package was proven with. Whoever generates it can use \
+another one. It's part of the package, so changing it calls for a patch release.
+
+Examples:
+  comline generation pin
+  comline generation pin --target rust
+  comline generation pin --generator acme/go@1.2.0
+  comline generation pin --dry-run")]
+    Pin {
+        /// Only this language (e.g. `rust`); default: every declared one
+        #[arg(short, long, value_name = "LANG")]
+        target: Option<String>,
+
+        /// The installed generator to use, for the languages it generates; default: the one `comline generation` would
+        #[arg(long, value_name = "NAME[@VERSION]")]
+        generator: Option<String>,
+
+        /// Run the generators and say what would change, without changing `config.idp`
+        #[arg(long)]
+        dry_run: bool,
+
+        /// Use this component though it isn't trusted, in this command only. Repeatable
+        #[arg(long, value_name = "NAME")]
+        allow_unsafe: Vec<String>,
     },
 }
 

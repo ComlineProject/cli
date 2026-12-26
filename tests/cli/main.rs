@@ -24,6 +24,8 @@ mod end_to_end;
 mod external;
 mod fmt;
 mod generation;
+#[cfg(feature = "gen-wasm")]
+mod generation_pin;
 mod global;
 mod inspect;
 mod list;

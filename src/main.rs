@@ -209,6 +209,24 @@ fn run(cli: Cli) -> Result<()> {
             ..
         } => commands::clean::run(&work_dir, config, dry_run, target.as_deref()),
         Commands::Generation {
+            command:
+                Some(GenerationCommand::Pin {
+                    target,
+                    generator,
+                    dry_run,
+                    allow_unsafe,
+                }),
+            ..
+        } => commands::generation_pin::run(
+            &work_dir,
+            &commands::generation_pin::Flags {
+                target,
+                generator,
+                dry_run,
+                allow_unsafe,
+            },
+        ),
+        Commands::Generation {
             target,
             out,
             layout,
