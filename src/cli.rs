@@ -831,13 +831,18 @@ It is named by its own `config.idp` (`congregation shared_types`), and its \
 schemas are imported under that name: `use shared_types::models::Thing`. A git \
 dependency is fetched before its name is known.
 
+A git dependency is somebody else's: once it's fetched, its repository, its commit and \
+the git dependencies it brings along are shown, and on a terminal you are asked whether \
+to add it; otherwise pass `--yes`. After that its pin protects it.
+
 If it has `@unverified` protocols, what each gives up is shown and, on a \
 terminal, you are asked to accept it (see `comline deps accept`); otherwise pass \
 `--accept-unverified`. Nothing is written unless it's accepted.
 
 Examples:
   comline deps add ../shared-types
-  comline deps add --git https://github.com/acme/net --commit 4f2c9e1 --version 1.2.0")]
+  comline deps add --git https://github.com/acme/net --commit 4f2c9e1 --version 1.2.0
+  comline deps add --git https://github.com/acme/net --commit 4f2c9e1 --version 1.2.0 --yes")]
     Add {
         /// A package on disk, relative to this package's directory
         #[arg(
@@ -862,6 +867,10 @@ Examples:
         /// Don't pin its content hash (say, a path dependency still being worked on)
         #[arg(long)]
         no_hash: bool,
+
+        /// Add it from its git repository without being asked (with `--git`)
+        #[arg(long, requires = "git")]
+        yes: bool,
 
         /// Accept what its `@unverified` protocols give up without being asked
         #[arg(long)]

@@ -8,7 +8,12 @@
 //! that wouldn't resolve is never written. Its entry then goes into
 //! `config.idp` as a text edit, in the file's own indentation, leaving every
 //! other line as written, and with `hash` pinned to the content just compiled.
+//!
+//! A git dependency is someone else's, so the user is shown where it comes from
+//! and which other git dependencies it brings, and is asked once (docs:
+//! proposals/component-trust). From then on its pin protects it.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use comline_core::package::config::dependency::{DependencyConfig, DependencySource};
@@ -18,7 +23,10 @@ use comline_core::package::deps;
 use comline_core::package::layout::SCHEMAS_DIR;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
+use crate::bounds_migration::interactive;
+use crate::commands::store::ask;
 use crate::commands::{accept, core_err, ensure_package};
+use crate::error::CliError;
 use crate::ui;
 
 /// Where the dependency comes from.
@@ -56,7 +64,21 @@ impl Source {
     }
 }
 
-pub fn run(work_dir: &Path, source: Source, pin: bool, accept_unverified: bool) -> Result<()> {
+/// What the command line said about it.
+pub struct Options {
+    /// Whether to pin its content hash.
+    pub pin: bool,
+    /// Whether a git dependency is added without asking.
+    pub yes: bool,
+    pub accept_unverified: bool,
+}
+
+pub fn run(work_dir: &Path, source: Source, options: Options) -> Result<()> {
+    let Options {
+        pin,
+        yes,
+        accept_unverified,
+    } = options;
     ensure_package(work_dir)?;
 
     let manifest_path = work_dir.join("config.idp");
@@ -103,8 +125,13 @@ pub fn run(work_dir: &Path, source: Source, pin: bool, accept_unverified: bool) 
     if let Source::Path(_) = source {
         check_name(work_dir, &declared, &dependency.name)?;
     }
-    // Before fetching anything: the entry has to be writable.
+    // Before fetching anything: the entry has to be writable, and somebody has
+    // to be there to ask.
     entry_fields(&dependency)?;
+    let asks = matches!(source, Source::Git { .. }) && !yes;
+    if asks && !interactive() {
+        return Err(CliError::GitDependencyUnconfirmed.into());
+    }
 
     ui::step(match &source {
         Source::Path(_) => format!("Resolving dependency '{}'", dependency.name),
@@ -144,37 +171,62 @@ pub fn run(work_dir: &Path, source: Source, pin: bool, accept_unverified: bool) 
     let name = name.as_str();
 
     // A dependency with `@unverified` protocols resolves only once they're
-    // accepted: show what they give up and ask, then try again.
-    if resolved.is_err() {
-        let unverified = match dependency.package_dir(work_dir) {
-            Some(dir) if dir.join("config.idp").exists() => {
-                accept::unverified_in(&dir, name).unwrap_or_default()
-            }
-            _ => vec![],
-        };
-        if !unverified.is_empty() {
-            let held = Default::default();
-            if !accept::decide(
-                name,
-                &unverified,
-                &held,
-                accept_unverified,
-                "--accept-unverified",
-            )? {
-                ui::note(format!("Not accepted: {name} wasn't added"));
-                return Ok(());
-            }
-            dependency.accept_unverified = unverified
-                .into_iter()
-                .map(|p| {
-                    let entry = p.entry();
-                    (p.protocol, entry)
-                })
-                .collect();
-            resolved = resolve(&dependency);
+    // accepted.
+    let unverified = match dependency.package_dir(work_dir) {
+        Some(dir) if resolved.is_err() && dir.join("config.idp").exists() => {
+            accept::unverified_in(&dir, name).unwrap_or_default()
+        }
+        _ => vec![],
+    };
+    let unresolved = |e| core_err("couldn't resolve the dependency", e);
+    if resolved.is_err() && unverified.is_empty() {
+        // One that can't be added isn't worth a question.
+        return resolved.map(drop).map_err(unresolved);
+    }
+    if let Source::Git { uri, commit, .. } = &source {
+        ui::note(format!("{name} comes from a git repository:"));
+        ui::detail(format!("{uri} at {commit}"));
+        let brought = brought_along(&dependency, work_dir);
+        if !brought.is_empty() {
+            ui::note("and depends on others:");
+            brought.iter().for_each(ui::detail);
+        }
+        let question = format!("Add {name} to config.idp?");
+        if asks
+            && !ask(
+                &mut std::io::stdin().lock(),
+                &mut std::io::stderr(),
+                &question,
+            )?
+        {
+            ui::note(format!("{name} wasn't added"));
+            return Ok(());
         }
     }
-    let resolved = resolved.map_err(|e| core_err("couldn't resolve the dependency", e))?;
+
+    // Show what the protocols give up and ask, then try again.
+    if !unverified.is_empty() {
+        let held = Default::default();
+        if !accept::decide(
+            name,
+            &unverified,
+            &held,
+            accept_unverified,
+            "--accept-unverified",
+        )? {
+            ui::note(format!("Not accepted: {name} wasn't added"));
+            return Ok(());
+        }
+        dependency.accept_unverified = unverified
+            .into_iter()
+            .map(|p| {
+                let entry = p.entry();
+                (p.protocol, entry)
+            })
+            .collect();
+        resolved = resolve(&dependency);
+    }
+    let resolved = resolved.map_err(unresolved)?;
 
     let hash = pin.then(|| format!("blake3:{}", resolved.content_hash.to_hex()));
     match &mut dependency.source {
@@ -208,6 +260,35 @@ pub fn run(work_dir: &Path, source: Source, pin: bool, accept_unverified: bool) 
     }
     ui::detail(format!("import its schemas as `use {name}::…`"));
     Ok(())
+}
+
+/// The git dependencies that `dependency` has itself, however deep, once it's
+/// fetched: each with where it comes from and which package names it.
+fn brought_along(dependency: &DependencyConfig, work_dir: &Path) -> Vec<String> {
+    let mut found = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    let mut packages: Vec<(String, PathBuf)> = Vec::new();
+    let place = |dependency: &DependencyConfig, root: &Path| {
+        let dir = dependency.package_dir(root)?;
+        Some((dependency.name.clone(), dir))
+    };
+    packages.extend(place(dependency, work_dir));
+    while let Some((name, dir)) = packages.pop() {
+        if !seen.insert(dir.canonicalize().unwrap_or_else(|_| dir.clone())) {
+            continue;
+        }
+        // It resolved, so its config and those of its dependencies are there.
+        let manifest = std::fs::read_to_string(dir.join("config.idp")).unwrap_or_default();
+        for inner in declared_dependencies(&manifest).unwrap_or_default() {
+            if let DependencySource::Git { uri, commit, .. } = &inner.source {
+                let from = format!("{}: {uri} at {commit} (for {name})", inner.name);
+                // Somebody else wrote it, and a terminal obeys what it's sent.
+                found.insert(from.replace(char::is_control, "?"));
+            }
+            packages.extend(place(&inner, &dir));
+        }
+    }
+    found.into_iter().collect()
 }
 
 /// The name the package at `dir` declares (`congregation NAME`), which it's

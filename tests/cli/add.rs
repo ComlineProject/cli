@@ -2,7 +2,6 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::Command as Process;
 
 use predicates::prelude::*;
 
@@ -174,28 +173,6 @@ fn git_needs_a_commit_and_a_version() {
         .stderr(predicate::str::contains("--commit"));
 }
 
-fn git(dir: &Path, args: &[&str]) -> String {
-    let output = Process::new("git")
-        .args([
-            "-c",
-            "user.name=test",
-            "-c",
-            "user.email=test@example.test",
-            "-c",
-            "commit.gpgsign=false",
-        ])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .expect("git runs");
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_string()
-}
-
 #[test]
 fn adds_a_git_dependency_at_a_pinned_commit() {
     let temp = tempfile::tempdir().unwrap();
@@ -203,17 +180,7 @@ fn adds_a_git_dependency_at_a_pinned_commit() {
     // Named by its `config.idp`, not by the repository.
     let repo = temp.path().join("net-repo");
     write_package(&repo, "net");
-    git(&repo, &["init", "--quiet"]);
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "--quiet", "-m", "net"]);
-    let commit = git(&repo, &["rev-parse", "HEAD"]);
-    // A file URL: `/`-separated, and `file:///C:/...` on Windows.
-    let slashed = repo.display().to_string().replace('\\', "/");
-    let uri = if slashed.starts_with('/') {
-        format!("file://{slashed}")
-    } else {
-        format!("file:///{slashed}")
-    };
+    let (uri, commit) = commit_repository(&repo);
 
     comline_cmd()
         .current_dir(&project)
@@ -226,9 +193,12 @@ fn adds_a_git_dependency_at_a_pinned_commit() {
             &commit,
             "--version",
             "1.0.0",
+            "--yes",
         ])
         .assert()
         .success()
+        .stderr(predicate::str::contains(format!("{uri} at {commit}")))
+        .stderr(predicate::str::contains("depends on others").not())
         .stderr(predicate::str::contains("fetched into"));
 
     let config = fs::read_to_string(project.join("config.idp")).unwrap();
@@ -248,4 +218,105 @@ fn adds_a_git_dependency_at_a_pinned_commit() {
 
     uses_thing_from(&project, "net");
     check(&project).success();
+}
+
+/// `net`, which has a git dependency through a package in its own repository:
+/// `net` -> `inner` (a path) -> `dns` (git). What `deps add` takes for it, and
+/// the URI of `dns`.
+fn net_with_dns(temp: &Path) -> (Vec<String>, String) {
+    let dns = temp.join("dns-repo");
+    write_package(&dns, "dns");
+    let (dns_uri, dns_commit) = commit_repository(&dns);
+    let net = temp.join("net-repo");
+    write_package(&net, "net");
+    write_package(&net.join("inner"), "inner");
+    add_to_config(
+        &net.join("inner"),
+        &format!(
+            "dependencies = {{\n    dns = {{\n        version = \"1.0.0\"\n        uri = \"{dns_uri}\"\n        commit = \"{dns_commit}\"\n    }}\n}}"
+        ),
+    );
+    add_to_config(
+        &net,
+        "dependencies = {\n    inner = {\n        path = \"inner\"\n    }\n}",
+    );
+    let (uri, commit) = commit_repository(&net);
+    let args = ["deps", "add", "--git", &uri, "--commit", &commit];
+    let args = args.into_iter().chain(["--version", "1.0.0"]);
+    (args.map(String::from).collect(), dns_uri)
+}
+
+#[test]
+fn a_git_dependency_is_not_added_unasked() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = fixture_project(temp.path());
+    let (add, dns) = net_with_dns(temp.path());
+    let before = fs::read_to_string(project.join("config.idp")).unwrap();
+
+    // Nobody to ask, so nothing is fetched either.
+    comline_cmd()
+        .current_dir(&project)
+        .args(&add)
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("somebody else's code"))
+        .stderr(predicate::str::contains("--yes"));
+    assert!(!git_checkout_dir(&test_cache(), &add[3], &add[5]).exists());
+    let config = || fs::read_to_string(project.join("config.idp")).unwrap();
+    assert_eq!(config(), before);
+
+    // Whoever says yes beforehand still sees what it brings along.
+    comline_cmd()
+        .current_dir(&project)
+        .args(&add)
+        .arg("--yes")
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("depends on others"))
+        .stderr(predicate::str::contains(format!("dns: {dns} at ")))
+        .stderr(predicate::str::contains("(for inner)"));
+    assert!(config().contains("    net = {"), "{}", config());
+}
+
+#[test]
+fn a_path_dependency_takes_no_yes() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = project_with_sibling(temp.path());
+    comline_cmd()
+        .current_dir(&project)
+        .args(["deps", "add", "../shared", "--yes"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--git"));
+}
+
+#[cfg(unix)]
+#[test]
+fn on_a_terminal_a_git_dependency_is_asked_about_once() {
+    use crate::store_terminal::{finish, on_terminal};
+    use expectrl::Expect;
+
+    let temp = tempfile::tempdir().unwrap();
+    let project = fixture_project(temp.path());
+    let (add, dns) = net_with_dns(temp.path());
+    let config = || fs::read_to_string(project.join("config.idp")).unwrap();
+    for (answer, added) in [("", false), ("y", true)] {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_comline"));
+        command
+            .current_dir(&project)
+            .env("COMLINE_CACHE", test_cache())
+            .args(&add);
+        let mut session = on_terminal(command);
+        let asked = session.expect("Add net to config.idp? [y/N]").unwrap();
+        let asked = String::from_utf8_lossy(asked.before()).into_owned();
+        assert!(asked.contains(&dns), "{asked}");
+        session.send_line(answer).unwrap();
+        let (output, code) = finish(session);
+        assert_eq!(code, 0, "{answer:?}: {output}");
+        assert_eq!(config().contains("    net = {"), added, "{answer:?}");
+    }
+    // Its pin is what protects it now.
+    check(&project)
+        .success()
+        .stderr(predicate::str::contains("Add net").not());
 }
