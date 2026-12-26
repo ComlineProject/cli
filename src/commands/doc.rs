@@ -58,7 +58,8 @@ use miette::{miette, IntoDiagnostic, Result, WrapErr};
 use serde::{Deserialize, Serialize};
 
 use crate::commands::{core_err, locate};
-use crate::{components, external, history, trust, ui};
+use crate::trust::Use;
+use crate::{components, external, history, ui};
 
 /// The command line's say, each overriding its `[doc]` key.
 #[derive(Debug, Default)]
@@ -70,7 +71,7 @@ pub struct Flags {
     /// `--open`: open the first format's index once rendered.
     pub open: bool,
     /// Renderers that may run without a question.
-    pub allow_unsafe: Vec<PathBuf>,
+    pub allow_unsafe: Vec<String>,
 }
 
 /// The cache manifest's file name, in each format's folder.
@@ -439,8 +440,8 @@ struct External {
 }
 
 impl External {
-    fn open(program: &Program, timeout: Duration) -> Result<Self> {
-        let renderer = external::External::open(program, timeout)?;
+    fn open(program: &Program, timeout: Duration, usage: &Use) -> Result<Self> {
+        let renderer = external::External::open(program, timeout, usage)?;
         Ok(External {
             description: renderer.describe()?,
             hash: renderer.hash()?,
@@ -452,11 +453,16 @@ impl External {
 impl Renderers {
     /// The renderers for `formats`, with `work_dir` the directory of the file
     /// `cfg` is from. `allowed` may run without a question.
-    fn new(work_dir: &Path, cfg: &Doc, formats: &[String], allowed: &[PathBuf]) -> Result<Self> {
+    fn new(work_dir: &Path, cfg: &Doc, formats: &[String], allowed: &[String]) -> Result<Self> {
         let timeout = cfg
             .timeout
             .map(Duration::from_secs)
             .unwrap_or(external::DEFAULT_TIMEOUT);
+        let usage = Use {
+            project: work_dir,
+            what: "renderer",
+            allowed,
+        };
         let mut renderers = Renderers {
             registry: renderer_registry(),
             named: None,
@@ -464,15 +470,14 @@ impl Renderers {
         };
         if let Some(program) = &cfg.renderer {
             let program = program.from_dir(work_dir);
-            trust::named_by_project(work_dir, &program, "renderer", allowed)?;
-            renderers.named = Some(External::open(&program, timeout)?);
+            renderers.named = Some(External::open(&program, timeout, &usage)?);
             return Ok(renderers);
         }
         for format in formats.iter().filter(|f| *f != "json") {
             let builtin = renderers.registry.renderer(format).map(|r| r.version);
             if let Some(program) = components::default_renderer(format, builtin)? {
                 ui::note(format!("{format}: installed renderer {program}"));
-                let external = External::open(&program, timeout)?;
+                let external = External::open(&program, timeout, &usage)?;
                 renderers.installed.insert(format.clone(), external);
             }
         }

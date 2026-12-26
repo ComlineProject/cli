@@ -154,18 +154,19 @@ pub enum CliError {
         repository: String,
     },
 
-    #[error(
-        "refusing to install `{name}` {version} without confirmation: it isn't one of Comline's \
-         own, and comes from {repository}"
-    )]
+    /// A component that isn't Comline's own or the user's, not trusted yet.
+    #[error("`{name}` {version} is unsafe: nobody has trusted it on this machine")]
     #[diagnostic(help(
-        "re-run in a terminal to be asked, or pass `--hash {hash}` to accept exactly this file"
+        "run this in a terminal to be asked. Elsewhere, `comline component trust {name} --hash \
+         {hash}` trusts exactly this file, and `--allow-unsafe {name}` on `generation` or `doc` \
+         uses it in that command only.{official}"
     ))]
-    ComponentConfirmationRequired {
+    ComponentUnsafe {
         name: String,
         version: String,
-        repository: String,
         hash: String,
+        /// What else to know of one with a name of Comline's own.
+        official: String,
     },
 }
 
@@ -236,7 +237,7 @@ pub fn exit_code_for(report: &miette::Report) -> i32 {
         Some(CliError::PruneConfirmationRequired) => EXIT_PRECONDITION,
         Some(CliError::AcceptanceRequired { .. }) => EXIT_PRECONDITION,
         Some(CliError::ReleaseConfirmationRequired { .. }) => EXIT_PRECONDITION,
-        Some(CliError::ComponentConfirmationRequired { .. }) => EXIT_PRECONDITION,
+        Some(CliError::ComponentUnsafe { .. }) => EXIT_PRECONDITION,
         Some(CliError::ComponentMissing { .. }) => EXIT_PRECONDITION,
         Some(CliError::PathNotTrusted { .. }) => EXIT_PRECONDITION,
         None => EXIT_FAILURE,

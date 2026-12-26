@@ -9,12 +9,13 @@ use std::time::Duration;
 
 use comline_codegen::program::{self, Program};
 use comline_codegen::Registry;
-use comline_components::{default_root, Error, Installed, Name, Store, COMPONENTS_ENV};
+use comline_components::{default_root, Digest, Error, Installed, Name, Store, COMPONENTS_ENV};
 use miette::{miette, Result};
 use semver::Version;
 
-use crate::external::External;
+use crate::external::{External, DEFAULT_TIMEOUT};
 use crate::offer;
+use crate::trust::{self, Standing, Use};
 use crate::ui;
 
 /// The store, for the commands that manage it.
@@ -36,7 +37,28 @@ fn usable() -> Option<Store> {
         .filter(|_| cfg!(feature = "gen-wasm"))
         .map(Store::at)?;
     WARNED.call_once(|| warn(&store.list().problems));
+    refresh_links(&store);
     Some(store)
+}
+
+/// Asks each linked build that has changed what it is now. One that can't say
+/// keeps its last description, and whoever runs it says why it doesn't.
+fn refresh_links(store: &Store) {
+    for linked in store.list().components {
+        let (Some(file), manifest) = (&linked.linked, &linked.manifest) else {
+            continue;
+        };
+        let Ok(wasm) = linked.wasm() else { continue };
+        let known = Digest::of(&wasm) == manifest.hash;
+        if known || !trust::standing(&linked).is_ok_and(|s| s == Standing::Linked) {
+            continue;
+        }
+        let described = External::wasm(manifest.name.as_str(), &wasm, DEFAULT_TIMEOUT)
+            .and_then(|build| build.describe());
+        if let Ok(description) = described {
+            let _ = store.link(manifest.name.clone(), file, &wasm, description);
+        }
+    }
 }
 
 fn warn(problems: &[Error]) {
@@ -46,16 +68,18 @@ fn warn(problems: &[Error]) {
 }
 
 /// Opens the installed component `named`.
-pub fn open(named: &program::Installed, timeout: Duration) -> Result<External> {
+pub fn open(named: &program::Installed, timeout: Duration, usage: &Use) -> Result<External> {
     let name: Name = named.name.parse().map_err(|e: String| miette!("{e}"))?;
     let version = named.version.as_deref().map(|v| {
         Version::parse(v).map_err(|e| miette!("`{name}`: `{v}` isn't a component's version: {e}"))
     });
     let version = version.transpose()?;
     let missing = format!("`{}` isn't installed", Program::Installed(named.clone()));
-    let mut found = store()?.find(&name, version.as_ref());
+    let store = store()?;
+    refresh_links(&store);
+    let mut found = store.find(&name, version.as_ref());
     if found.is_none() && offer::component(&name, version.as_ref(), missing.clone())? {
-        found = store()?.find(&name, version.as_ref());
+        found = store.find(&name, version.as_ref());
     }
     let Some(found) = found else {
         return Err(miette!(
@@ -66,12 +90,17 @@ pub fn open(named: &program::Installed, timeout: Duration) -> Result<External> {
             "{missing}"
         ));
     };
+    usage.component(&found)?;
     let wasm = found.wasm().map_err(|e| {
-        miette!(
-            help = "add it again to repair it: `comline component add`",
-            "{e}"
-        )
+        let help = match &found.linked {
+            Some(_) => format!("build it again, or `comline component unlink {name}`"),
+            None => "add it again to repair it: `comline component add`".to_string(),
+        };
+        miette!(help = help, "{e}")
     })?;
+    if let Some(file) = &found.linked {
+        ui::note(format!("{name}: your local build, {}", file.display()));
+    }
     External::wasm(name.as_str(), &wasm, timeout)
 }
 

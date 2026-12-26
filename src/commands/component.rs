@@ -14,12 +14,10 @@ use miette::{miette, IntoDiagnostic, Result, WrapErr};
 use semver::Version;
 use serde_json::json;
 
-use crate::bounds_migration::interactive;
-use crate::commands::store::ask;
 use crate::components::store;
-use crate::error::CliError;
 use crate::external::{External, DEFAULT_TIMEOUT};
 use crate::release::{shown_size, Archived, Release, Source};
+use crate::trust::{self, Standing};
 use crate::ui;
 
 /// Characters of a hash shown in the list, after `blake3:`.
@@ -70,10 +68,8 @@ fn add_released(name: &Name, add: &Add) -> Result<()> {
 
     let source = Source::of(name, add.from.as_deref())?;
     let release = look(name, &source, version.as_ref())?;
-    if wanted(&source, &release, expected.as_ref())? {
-        download(release, add.symbols.is_some())?;
-    }
-    Ok(())
+    check_expected(expected.as_ref(), &release.manifest.hash)?;
+    download(release, add.symbols.is_some())
 }
 
 /// The release of `name` in `source`: exactly `version`, or the newest.
@@ -86,18 +82,6 @@ fn look(name: &Name, source: &Source, version: Option<&Version>) -> Result<Relea
         ui::note(format!("not the newest: this comline can't use {newer}"));
     }
     Ok(release)
-}
-
-/// Whether to install `release`: anyone's but Comline's own is asked about,
-/// unless it's here already or it's the file `expected`.
-fn wanted(source: &Source, release: &Release, expected: Option<&Digest>) -> Result<bool> {
-    check_expected(expected, &release.manifest.hash)?;
-    let settled = source.official || expected.is_some() || intact(release)?.is_some();
-    if settled || accepted(source, release)? {
-        return Ok(true);
-    }
-    ui::note("Cancelled: nothing was installed");
-    Ok(false)
 }
 
 /// `comline component update [<name>] [--hash <hash>]`.
@@ -126,6 +110,13 @@ pub fn update(name: Option<&str>, hash: Option<&str>) -> Result<()> {
     // One that can't be updated doesn't keep the others from it.
     let mut failed = None;
     for name in names {
+        if components
+            .iter()
+            .any(|c| c.manifest.name == *name && c.linked.is_some())
+        {
+            ui::note(format!("{name} is your local build: skipped"));
+            continue;
+        }
         let mut versions = components.iter().filter(|c| c.manifest.name == *name);
         let from = versions.find_map(|c| c.manifest.repository.as_deref());
         if from.is_none() && !name.is_official() {
@@ -177,9 +168,7 @@ fn update_one(
         ui::success(format!("{} is the newest", title(&current)));
         return Ok(());
     }
-    if !wanted(&source, &release, expected)? {
-        return Ok(());
-    }
+    check_expected(expected, &release.manifest.hash)?;
     download(release, current.has_symbols())?;
     ui::note(format!(
         "  {} stays installed, for projects that name it: `comline component remove {name} \
@@ -297,32 +286,6 @@ fn check_expected(expected: Option<&Digest>, found: &Digest) -> Result<()> {
     }
 }
 
-/// Whether the user accepts a component that isn't Comline's own, as exactly
-/// the file this release says.
-fn accepted(source: &Source, release: &Release) -> Result<bool> {
-    let manifest = &release.manifest;
-    if !interactive() {
-        return Err(CliError::ComponentConfirmationRequired {
-            name: manifest.name.to_string(),
-            version: manifest.version.to_string(),
-            repository: source.to_string(),
-            hash: manifest.hash.to_string(),
-        }
-        .into());
-    }
-    ui::warn(format!(
-        "`{}` {} isn't one of Comline's own, and nobody checked it",
-        manifest.name, manifest.version
-    ));
-    ui::detail(format!("from {source}"));
-    ui::detail(manifest.hash.to_string());
-    ui::detail(offers(&manifest.description));
-    ui::detail("it runs in a sandbox, but the code it generates runs in your programs");
-    let question = format!("Install it ({})?", shown_size(release.size()));
-    let stdin = std::io::stdin();
-    ask(&mut stdin.lock(), &mut std::io::stderr(), &question)
-}
-
 fn install(ready: Ready) -> Result<()> {
     let Ready {
         name,
@@ -334,7 +297,11 @@ fn install(ready: Ready) -> Result<()> {
     let store = store()?;
     let hash = Digest::of(&wasm);
     let before = store.list();
-    let known = before.components.iter().any(|c| c.manifest.hash == hash);
+    let mut before = before.components.iter();
+    let known = before
+        .clone()
+        .any(|c| c.manifest.hash == hash && c.linked.is_none());
+    let linked = before.any(|c| c.manifest.name == name && c.linked.is_some());
 
     // The bytes just read are what runs, what's asked and what's installed.
     let description = External::wasm(name.as_str(), &wasm, DEFAULT_TIMEOUT)?.describe()?;
@@ -378,6 +345,82 @@ fn install(ready: Ready) -> Result<()> {
     } else if !installed.has_symbols() {
         ui::note("  no debug symbols: add it again with `--symbols` to install them");
     }
+    let name = &installed.manifest.name;
+    if linked {
+        ui::note(format!(
+            "  your local build is used in its place, until `comline component unlink {name}`"
+        ));
+    } else if trust::standing(&installed)? == Standing::Unsafe {
+        ui::warn(format!(
+            "`{name}` is unsafe: it isn't Comline's own, and nobody checked it. Nothing uses it \
+             until you trust it, and you'll be asked the first time"
+        ));
+    }
+    Ok(())
+}
+
+/// `comline component trust <name> [--version <version>] [--hash <hash>]`.
+pub fn trust(name: &str, version: Option<&str>, hash: Option<&str>) -> Result<()> {
+    let name = parse_name(name)?;
+    let expected = expected(hash)?;
+    let mut found = store()?.list().components;
+    found.retain(|c| c.manifest.name == name);
+    if found.iter().any(|c| c.linked.is_some()) {
+        ui::success(format!("{name} is your local build, and needs no trust"));
+        return Ok(());
+    }
+    if let Some(version) = version {
+        found.retain(|c| c.manifest.version.to_string() == version);
+    }
+    // The newest first, unless the hash says which.
+    let this = |c: &&Installed| expected.is_none_or(|hash| c.manifest.hash == hash);
+    match (found.iter().find(this), found.first()) {
+        (Some(component), _) => trust::trust_component(component, expected.is_some()),
+        (None, Some(other)) => check_expected(expected.as_ref(), &other.manifest.hash),
+        (None, None) => Err(not_installed(&name)),
+    }
+}
+
+/// `comline component link <file> --name <name>`.
+pub fn link(file: &Path, name: &str) -> Result<()> {
+    let name = parse_name(name)?;
+    if name.is_official() {
+        return Err(miette!(
+            help =
+                "give your build a name of its own, like `me/rust`, and name that in comline.toml",
+            "`{name}` is a name for Comline's own"
+        ));
+    }
+    let wasm = read(file)?;
+    let description = External::wasm(name.as_str(), &wasm, DEFAULT_TIMEOUT)?.describe()?;
+    let linked = store()?
+        .link(name.clone(), file, &wasm, description)
+        .map_err(report)?;
+    trust::link(&name, linked.linked.as_deref())?;
+    ui::success(format!("Linked {} to {}", title(&linked), file.display()));
+    ui::detail(offers(&linked.manifest.description));
+    ui::note(format!(
+        "  it's used from there, as you last built it, until `comline component unlink {name}`"
+    ));
+    Ok(())
+}
+
+/// `comline component unlink <name>`.
+pub fn unlink(name: &str) -> Result<()> {
+    let name = parse_name(name)?;
+    let store = store()?;
+    let was = store.unlink(&name).map_err(report)?;
+    trust::link(&name, None)?;
+    if !was {
+        return Err(miette!(
+            help = "`comline component list` shows what is",
+            "`{name}` isn't linked"
+        ));
+    }
+    ui::success(format!("Unlinked {name}"));
+    if let Some(installed) = store.find(&name, None) {
+        ui::note(format!("  {} is used again", title(&installed)));
+    }
     Ok(())
 }
 
@@ -390,6 +433,13 @@ pub fn list(json: bool) -> Result<()> {
     for problem in &problems {
         ui::warn(problem.to_string());
     }
+
+    let mut known = Vec::new();
+    for component in components {
+        let standing = trust::standing(&component)?;
+        known.push((component, standing));
+    }
+    let components = known;
 
     let mut out = anstream::stdout().lock();
     if json {
@@ -412,6 +462,14 @@ pub fn remove(name: &str, version: Option<&str>) -> Result<()> {
     let store = store()?;
     let mut found = store.list().components;
     found.retain(|c| c.manifest.name == name);
+    let linked = found.iter().any(|c| c.linked.is_some());
+    found.retain(|c| c.linked.is_none());
+    if linked && found.is_empty() {
+        return Err(miette!(
+            help = format!("`comline component unlink {name}`"),
+            "`{name}` isn't installed, but linked to your local build"
+        ));
+    }
     let versions: Vec<String> = found
         .iter()
         .map(|c| c.manifest.version.to_string())
@@ -472,13 +530,13 @@ fn read(file: &Path) -> Result<Vec<u8>> {
         .wrap_err_with(|| format!("couldn't read `{}`", file.display()))
 }
 
-fn title(component: &Installed) -> String {
+pub fn title(component: &Installed) -> String {
     let manifest = &component.manifest;
     format!("{} {}", manifest.name, manifest.version)
 }
 
 /// What a component does, for a reader: `generates rust 1.85.0 or later`.
-fn offers(description: &Description) -> String {
+pub fn offers(description: &Description) -> String {
     let mut parts: Vec<String> = Vec::new();
     for language in &description.languages {
         parts.push(format!(
@@ -494,12 +552,18 @@ fn offers(description: &Description) -> String {
 
 /// One line per component, in columns: name, version, hash, what it offers,
 /// then what's worth knowing about it.
-fn render(components: &[Installed]) -> String {
+fn render(components: &[(Installed, Standing)]) -> String {
     let rows: Vec<[String; 5]> = components
         .iter()
-        .map(|c| {
+        .map(|(c, standing)| {
             let manifest = &c.manifest;
             let mut notes = Vec::new();
+            let linked = c.linked.as_ref();
+            let linked = linked.map(|file| format!("local build: {}", file.display()));
+            notes.extend(linked.as_deref());
+            if *standing == Standing::Unsafe {
+                notes.push("unsafe");
+            }
             if c.has_symbols() {
                 notes.push("with symbols");
             }
@@ -529,11 +593,13 @@ fn render(components: &[Installed]) -> String {
     out
 }
 
-fn as_json(component: &Installed) -> serde_json::Value {
+fn as_json((component, standing): &(Installed, Standing)) -> serde_json::Value {
     let mut value = serde_json::to_value(&component.manifest).expect("a manifest is plain data");
     // How the manifest is stored, which is no concern of a reader's.
     value.as_object_mut().expect("a struct").remove("manifest");
-    value["path"] = json!(component.dir());
+    value["path"] = json!(component.linked.as_deref().unwrap_or(component.dir()));
+    value["linked"] = json!(component.linked.is_some());
+    value["trust"] = json!(standing);
     value["symbols_installed"] = json!(component.has_symbols());
     value["shared"] = json!(component.shared);
     value

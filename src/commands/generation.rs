@@ -32,7 +32,8 @@ use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::locate;
 use crate::external::External;
-use crate::{components, error, offer, trust, ui, watch};
+use crate::trust::Use;
+use crate::{components, error, offer, ui, watch};
 
 /// What the command line says besides `comline.toml`'s own settings.
 pub struct Flags {
@@ -40,7 +41,7 @@ pub struct Flags {
     pub list: bool,
     pub watch: bool,
     /// Generators that may run without a question.
-    pub allow_unsafe: Vec<PathBuf>,
+    pub allow_unsafe: Vec<String>,
 }
 
 pub fn run(
@@ -168,7 +169,7 @@ struct CliHost {
     /// The directory of the `comline.toml` that names the generators.
     project: PathBuf,
     /// Generators that may run without a question.
-    allowed: Vec<PathBuf>,
+    allowed: Vec<String>,
     /// External generators by what names them and timeout.
     externals: Vec<((Program, Duration), (External, Description))>,
     /// Shown while a package's schemas compile.
@@ -185,8 +186,12 @@ impl CliHost {
         let at = match self.externals.iter().position(|(k, _)| *k == key) {
             Some(at) => at,
             None => {
-                trust::named_by_project(&self.project, program, "generator", &self.allowed)?;
-                let generator = External::open(program, timeout)?;
+                let usage = Use {
+                    project: &self.project,
+                    what: "generator",
+                    allowed: &self.allowed,
+                };
+                let generator = External::open(program, timeout, &usage)?;
                 let description = generator.describe()?;
                 self.externals.push((key, (generator, description)));
                 self.externals.len() - 1

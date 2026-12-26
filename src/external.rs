@@ -34,6 +34,8 @@ use comline_codegen::Registry;
 use comline_core::package::build::cas::storage::Hash;
 use miette::{miette, IntoDiagnostic, Result, WrapErr};
 
+use crate::trust::Use;
+
 /// How long one call to a generator may take, unless the target sets
 /// `timeout` (in seconds).
 pub const DEFAULT_TIMEOUT: Duration = comline_codegen::config::DEFAULT_TIMEOUT;
@@ -72,11 +74,14 @@ enum Runner {
 impl External {
     /// The generator or renderer `program`, by its path (already absolute) or
     /// by its name as an installed component. A `.wasm` is read and validated
-    /// here, once, for every call after.
-    pub fn open(program: &Program, timeout: Duration) -> Result<Self> {
+    /// here, once, for every call after. First, `usage` has to be allowed.
+    pub fn open(program: &Program, timeout: Duration, usage: &Use) -> Result<Self> {
         match program {
-            Program::Path(path) => External::file(path, timeout),
-            Program::Installed(named) => crate::components::open(named, timeout),
+            Program::Path(path) => {
+                usage.path(path)?;
+                External::file(path, timeout)
+            }
+            Program::Installed(named) => crate::components::open(named, timeout, usage),
         }
     }
 

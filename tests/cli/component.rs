@@ -17,6 +17,7 @@ pub fn component(temp: &Path, args: &[&str]) -> Command {
     command
         .current_dir(temp)
         .env("COMLINE_COMPONENTS", temp.join("components"))
+        .env("COMLINE_TRUST", temp.join("trust.json"))
         .arg("component")
         .args(args);
     command
@@ -70,7 +71,7 @@ fn a_generator_is_added_listed_and_removed() {
 
     component(temp, &["list"]).assert().success().stdout(
         predicate::str::is_match(
-            r"^comline/rust  0\.1\.0  blake3:[0-9a-f]{12}  generates rust 1\.85\.0 or later\n$",
+            r"^comline/rust  0\.1\.0  blake3:[0-9a-f]{12}  generates rust 1\.85\.0 or later  unsafe\n$",
         )
         .unwrap(),
     );
@@ -239,6 +240,7 @@ fn add(temp: &Path, bin: &str, name: &str) {
     component(temp, &["add", &file, "--name", name])
         .assert()
         .success();
+    trust(&temp.join("components"), &temp.join("trust.json"), name);
 }
 
 /// `comline <args>` in the project in `temp`, with the store in `temp`.
@@ -247,6 +249,7 @@ pub fn in_project(temp: &Path, args: &[&str]) -> Command {
     command
         .current_dir(temp.join("proj"))
         .env("COMLINE_COMPONENTS", temp.join("components"))
+        .env("COMLINE_TRUST", temp.join("trust.json"))
         .args(args);
     command
 }
@@ -354,4 +357,197 @@ fn an_installed_renderer_is_used_by_default_and_by_name() {
     fs::write(project.join("comline.toml"), named).unwrap();
     render().assert().success();
     assert!(builtin == pages());
+}
+
+const NAMED: &str =
+    "[[generate.target]]\nlanguage = \"rust\"\ngenerator = { name = \"acme/plain\" }\n";
+
+/// What isn't Comline's own is installed, and not used, until it's trusted.
+#[test]
+fn a_component_is_unsafe_until_it_is_trusted() {
+    let temp = tempfile::tempdir().unwrap();
+    let temp = temp.path();
+    let project = fixture_project(temp);
+    fs::write(project.join("comline.toml"), NAMED).unwrap();
+    wasm(temp, "hostile");
+    component(temp, &["add", "hostile.wasm", "--name", "acme/plain"])
+        .assert()
+        .success()
+        .stderr(contains("`acme/plain` is unsafe"));
+    let one = listed(temp)["components"][0].clone();
+    assert_eq!(one["trust"], "unsafe");
+    let hash = one["hash"].as_str().unwrap();
+
+    let refused = |args: &[&str]| {
+        in_project(temp, args)
+            .assert()
+            .code(2)
+            .stderr(contains("`acme/plain` 0.0.0 is unsafe"))
+            .stderr(contains(hash));
+        assert!(!project.join("generated").exists());
+    };
+    refused(&["generation"]);
+    refused(&["generation", "--allow-unsafe", "acme/other"]);
+    in_project(temp, &["generation", "--allow-unsafe", "acme/plain"])
+        .assert()
+        .success();
+    fs::remove_dir_all(project.join("generated")).unwrap();
+    assert!(!temp.join("trust.json").exists(), "a flag isn't remembered");
+
+    component(temp, &["trust", "acme/plain"]).assert().code(2);
+    let other = format!("blake3:{}", "0".repeat(64));
+    component(temp, &["trust", "acme/plain", "--hash", &other])
+        .assert()
+        .code(1)
+        .stderr(contains("that `--hash` asks for"));
+    component(temp, &["trust", "acme/plain", "--hash", hash])
+        .assert()
+        .success()
+        .stderr(contains("Trusted acme/plain 0.0.0"));
+    assert_eq!(listed(temp)["components"][0]["trust"], "trusted");
+    in_project(temp, &["generation"]).assert().success();
+    fs::remove_dir_all(project.join("generated")).unwrap();
+
+    component(temp, &["untrust", "acme/plain"])
+        .assert()
+        .success();
+    refused(&["generation"]);
+    component(temp, &["untrust", "acme/plain"])
+        .assert()
+        .code(1)
+        .stderr(contains("nothing is trusted"));
+}
+
+/// The name alone doesn't make a file Comline's own.
+#[test]
+fn a_file_with_a_name_of_comlines_own_is_unsafe_too() {
+    let temp = tempfile::tempdir().unwrap();
+    let temp = temp.path();
+    let project = fixture_project(temp);
+    wasm(temp, "real");
+    component(temp, &["add", "real.wasm", "--name", "comline/rust"])
+        .assert()
+        .success()
+        .stderr(contains("`comline/rust` is unsafe"));
+    in_project(temp, &["generation"])
+        .assert()
+        .code(2)
+        .stderr(contains("wasn't downloaded from Comline"));
+    assert!(!project.join("generated").exists());
+}
+
+/// Used from where it's built, as whatever was built last, with no question.
+#[test]
+fn a_linked_build_is_used_as_it_is_built() {
+    let temp = tempfile::tempdir().unwrap();
+    let temp = temp.path();
+    let project = fixture_project(temp);
+    fs::write(project.join("comline.toml"), NAMED).unwrap();
+    let api = project.join("generated/rust/api.rs");
+    let build = wasm(temp, "hostile");
+    let link = ["link", "hostile.wasm", "--name", "acme/plain"];
+    component(temp, &["link", "hostile.wasm", "--name", "comline/plain"])
+        .assert()
+        .code(1)
+        .stderr(contains("a name for Comline's own"));
+    component(temp, &link)
+        .assert()
+        .success()
+        .stderr(contains("Linked acme/plain 0.0.0"));
+    let generation = || in_project(temp, &["generation"]);
+    generation()
+        .assert()
+        .success()
+        .stderr(contains("acme/plain: your local build"));
+    assert_eq!(fs::read(&api).unwrap(), b"x");
+    component(temp, &["list"])
+        .assert()
+        .success()
+        .stdout(contains("local build: "));
+    assert_eq!(listed(temp)["components"][0]["trust"], "linked");
+
+    // Built again, as something else.
+    fs::copy(built().1.join("real.wasm"), &build).unwrap();
+    generation().assert().success();
+    assert_ne!(fs::read(&api).unwrap(), b"x");
+    assert_eq!(listed(temp)["components"][0]["version"], "0.1.0");
+
+    for (args, says) in [
+        (&["update"][..], "acme/plain is your local build"),
+        (&["trust", "acme/plain"], "needs no trust"),
+    ] {
+        component(temp, args)
+            .assert()
+            .success()
+            .stderr(contains(says));
+    }
+    component(temp, &["remove", "acme/plain"])
+        .assert()
+        .code(1)
+        .stderr(contains("component unlink acme/plain"));
+
+    // A store that says it's linked isn't the user saying so.
+    fs::rename(temp.join("trust.json"), temp.join("kept.json")).unwrap();
+    generation()
+        .assert()
+        .code(1)
+        .stderr(contains("and not by you"));
+    fs::rename(temp.join("kept.json"), temp.join("trust.json")).unwrap();
+
+    fs::remove_file(&build).unwrap();
+    generation()
+        .assert()
+        .code(1)
+        .stderr(contains("build it again"));
+    component(temp, &["unlink", "acme/plain"])
+        .assert()
+        .success();
+    component(temp, &["unlink", "acme/plain"])
+        .assert()
+        .code(1)
+        .stderr(contains("isn't linked"));
+    generation()
+        .assert()
+        .code(1)
+        .stderr(contains("isn't installed"));
+}
+
+#[cfg(unix)]
+#[test]
+fn on_a_terminal_its_name_is_typed_to_trust_it() {
+    use crate::store_terminal::{finish, on_terminal};
+    use expectrl::Expect;
+
+    let temp = tempfile::tempdir().unwrap();
+    let temp = temp.path();
+    let project = fixture_project(temp);
+    fs::write(project.join("comline.toml"), NAMED).unwrap();
+    wasm(temp, "hostile");
+    component(temp, &["add", "hostile.wasm", "--name", "acme/plain"])
+        .assert()
+        .success();
+    let trusted = || listed(temp)["components"][0]["trust"] == "trusted";
+    for (answer, code, remembered) in [
+        ("", 2, false),
+        ("y", 2, false),
+        ("once", 0, false),
+        ("acme/plain", 0, true),
+    ] {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_comline"));
+        command
+            .current_dir(&project)
+            .env("COMLINE_COMPONENTS", temp.join("components"))
+            .env("COMLINE_TRUST", temp.join("trust.json"))
+            .arg("generation");
+        let mut session = on_terminal(command);
+        let asked = session.expect("to stop:").unwrap();
+        let asked = String::from_utf8_lossy(asked.before()).into_owned();
+        assert!(asked.contains("is unsafe"), "{asked}");
+        assert!(asked.contains("from: a file"), "{asked}");
+        session.send_line(answer).unwrap();
+        let (output, found) = finish(session);
+        assert_eq!(found, code, "{answer:?}: {output}");
+        assert_eq!(trusted(), remembered, "{answer:?}");
+    }
+    in_project(temp, &["generation"]).assert().success();
 }

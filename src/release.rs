@@ -6,8 +6,8 @@
 //! says what the release is: the manifest a component is installed with, and
 //! each archive's file and size. Everything else is checked against it.
 //!
-//! What this doesn't say is whether to trust a repository: that's [`Source`]'s
-//! `official`, for whoever asks.
+//! What this doesn't say is whether to trust a component: that's `crate::trust`,
+//! which takes only [`is_official`] from here.
 
 use std::fmt;
 use std::io::{Cursor, Read};
@@ -35,8 +35,6 @@ const LOOKED_AT: usize = 10;
 pub struct Source {
     name: Name,
     repository: String,
-    /// Whether it's Comline's own.
-    pub official: bool,
 }
 
 /// One release: what it is, and where its archives are.
@@ -82,8 +80,7 @@ impl Source {
                 ))
             }
         };
-        let official = own.as_ref() == Some(&repository);
-        if own.is_some() && !official {
+        if own.is_some_and(|own| own != repository) {
             return Err(miette!(
                 help = "pick another owner for it: Comline's own replace the generators built in",
                 "`{name}` is a name for Comline's own, and `{repository}` doesn't release those"
@@ -92,7 +89,6 @@ impl Source {
         Ok(Source {
             name: name.clone(),
             repository,
-            official,
         })
     }
 
@@ -339,6 +335,13 @@ fn tagged(listing: &str) -> Vec<Version> {
         .collect()
 }
 
+/// Whether this is one of Comline's own, downloaded from its repository. The name
+/// alone says nothing: a file can have any.
+pub fn is_official(manifest: &Manifest) -> bool {
+    let own = Source::of(&manifest.name, None).ok();
+    own.is_some_and(|own| manifest.repository.as_ref() == Some(&own.repository))
+}
+
 /// Where Comline's own repositories are. The tests have them on this machine:
 /// a debug build can be told so, and a released one can't, since it's what
 /// makes a component Comline's own.
@@ -391,18 +394,17 @@ mod tests {
     #[test]
     fn comlines_own_come_from_its_own_repositories() {
         let rust = Source::of(&name("comline/rust"), None).unwrap();
-        assert!(rust.official);
         assert_eq!(
             rust.to_string(),
             "https://github.com/ComlineProject/comline-rust"
         );
         let same = Some("https://github.com/ComlineProject/comline-rust.git/");
-        assert!(Source::of(&name("comline/rust"), same).unwrap().official);
+        assert!(Source::of(&name("comline/rust"), same).is_ok());
 
         let elsewhere = Some("https://github.com/acme/comline-rust");
         let refused = Source::of(&name("comline/rust"), elsewhere).err().unwrap();
         assert!(refused.to_string().contains("a name for Comline's own"));
-        assert!(!Source::of(&name("acme/rust"), elsewhere).unwrap().official);
+        assert!(Source::of(&name("acme/rust"), elsewhere).is_ok());
         assert!(Source::of(&name("acme/rust"), None).is_err());
     }
 

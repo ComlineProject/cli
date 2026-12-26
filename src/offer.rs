@@ -123,7 +123,7 @@ mod tests {
     #[test]
     fn what_is_released_has_a_repository() {
         for (_, _, name) in RELEASED {
-            assert!(Source::of(&name.parse().unwrap(), None).unwrap().official);
+            assert!(Source::of(&name.parse().unwrap(), None).is_ok());
         }
     }
 }

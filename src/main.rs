@@ -277,6 +277,14 @@ fn run(cli: Cli) -> Result<()> {
                 commands::component::update(name.as_deref(), hash.as_deref())
             }
             ComponentCommand::List { json } => commands::component::list(json),
+            ComponentCommand::Trust {
+                name,
+                version,
+                hash,
+            } => commands::component::trust(&name, version.as_deref(), hash.as_deref()),
+            ComponentCommand::Untrust { what } => trust::untrust_named(&what),
+            ComponentCommand::Link { file, name } => commands::component::link(&file, &name),
+            ComponentCommand::Unlink { name } => commands::component::unlink(&name),
             ComponentCommand::Remove { name, version } => {
                 commands::component::remove(&name, version.as_deref())
             }
