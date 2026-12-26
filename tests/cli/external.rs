@@ -16,7 +16,7 @@ use predicates::prelude::*;
 use crate::util::*;
 
 /// The fixture generators' build directories: (native, wasm32-wasip1).
-fn built() -> &'static (PathBuf, PathBuf) {
+pub fn built() -> &'static (PathBuf, PathBuf) {
     static BUILT: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
     BUILT.get_or_init(|| {
         let manifest =

@@ -12,6 +12,8 @@ mod build;
 mod cache;
 mod check;
 mod clean;
+#[cfg(feature = "gen-wasm")]
+mod component;
 mod conformance;
 mod consumer;
 mod diff;

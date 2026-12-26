@@ -16,8 +16,8 @@ use miette::Result;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use cli::{
-    CacheCommand, Cli, Commands, ConfigCommand, DepsCommand, GenerationCommand, PackageCommand,
-    StoreCommand,
+    CacheCommand, Cli, Commands, ComponentCommand, ConfigCommand, DepsCommand, GenerationCommand,
+    PackageCommand, StoreCommand,
 };
 
 fn main() -> ExitCode {
@@ -243,6 +243,17 @@ fn run(cli: Cli) -> Result<()> {
         Commands::Cache { command } => match command {
             CacheCommand::Dir => commands::cache::dir(),
             CacheCommand::Clean => commands::cache::clean(),
+        },
+        Commands::Component { command } => match command {
+            ComponentCommand::Add {
+                file,
+                name,
+                symbols,
+            } => commands::component::add(&file, &name, symbols.as_deref()),
+            ComponentCommand::List { json } => commands::component::list(json),
+            ComponentCommand::Remove { name, version } => {
+                commands::component::remove(&name, version.as_deref())
+            }
         },
         Commands::Store { command } => match command {
             StoreCommand::Status => commands::store::status(&work_dir),

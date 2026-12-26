@@ -8,6 +8,7 @@ pub mod cache;
 pub mod check;
 pub mod clean;
 pub mod completions;
+pub mod component;
 pub mod config;
 pub mod conformance;
 pub mod diff;

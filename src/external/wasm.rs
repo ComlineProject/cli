@@ -60,6 +60,10 @@ impl HostError for TimedOut {}
 impl Compiled {
     pub fn new(path: &Path) -> std::result::Result<Self, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("couldn't read it: {e}"))?;
+        Compiled::from_bytes(&bytes)
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> std::result::Result<Self, String> {
         let mut config = Config::default();
         config
             // The wall-time limit: the guest pauses each time its fuel runs
@@ -68,7 +72,7 @@ impl Compiled {
             .set_max_recursion_depth(CALL_DEPTH)
             .set_max_stack_height(VALUE_STACK);
         let engine = Engine::new(&config);
-        let module = Module::new(&engine, &bytes)
+        let module = Module::new(&engine, bytes)
             .map_err(|e| format!("isn't a WebAssembly module wasmi can run: {e}"))?;
         Ok(Compiled { engine, module })
     }

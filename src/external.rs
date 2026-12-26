@@ -104,6 +104,27 @@ impl External {
         })
     }
 
+    /// The generator or renderer in `bytes`, which has to be WebAssembly:
+    /// whatever else it is, it never runs.
+    #[cfg_attr(not(feature = "gen-wasm"), allow(unused_variables))]
+    pub fn wasm(name: &str, bytes: &[u8], timeout: Duration) -> Result<Self> {
+        #[cfg(feature = "gen-wasm")]
+        {
+            let compiled =
+                wasm::Compiled::from_bytes(bytes).map_err(|e| miette!("`{name}` {e}"))?;
+            Ok(External {
+                name: name.to_string(),
+                path: PathBuf::new(),
+                timeout,
+                runner: Runner::Wasm(compiled),
+            })
+        }
+        #[cfg(not(feature = "gen-wasm"))]
+        Err(miette!(
+            "this build of comline can't run `{name}`: it was built without the `gen-wasm` feature"
+        ))
+    }
+
     /// One request, one response.
     fn call(&self, request: &Request) -> Result<Response> {
         let input = protocol::encode(request).map_err(|e| miette!("{e}"))?;
