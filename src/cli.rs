@@ -1030,6 +1030,29 @@ Examples:
         symbols: Option<Option<PathBuf>>,
     },
 
+    /// Install the newest release of what's installed
+    #[command(long_about = "\
+Look for a newer release of every installed component, or of one, and install it. \
+Each is looked for where it was downloaded from; one installed from a file is \
+skipped. For anyone's but Comline's own, you're asked before it's downloaded. Its \
+debug symbols are updated too, if they're installed.
+
+The older version stays installed, since a `comline.toml` can name an exact one. \
+`comline component remove` removes it.
+
+Examples:
+  comline component update
+  comline component update comline/rust")]
+    Update {
+        /// Only this one, like `comline/rust`
+        #[arg(value_name = "OWNER/NAME")]
+        name: Option<String>,
+
+        /// Install it only if this is its hash (`blake3:…`). Nothing is asked then
+        #[arg(long, value_name = "HASH", requires = "name")]
+        hash: Option<String>,
+    },
+
     /// List the installed components
     List {
         /// Print the list as JSON, with all that each component says it supports

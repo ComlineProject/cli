@@ -9,7 +9,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use comline_codegen::protocol::{check_description, Description};
-use comline_components::{Digest, Installed, Listing, Manifest, Name, New};
+use comline_components::{Digest, Installed, Listing, Manifest, Name, New, Store};
 use miette::{miette, IntoDiagnostic, Result, WrapErr};
 use semver::Version;
 use serde_json::json;
@@ -42,6 +42,8 @@ struct Ready {
     wasm: Vec<u8>,
     /// What its release says it is.
     stated: Option<Manifest>,
+    /// The repository it was downloaded from.
+    repository: Option<String>,
     symbols: Option<Vec<u8>>,
 }
 
@@ -64,28 +66,127 @@ fn add_released(name: &Name, add: &Add) -> Result<()> {
     }
     let version = add.version.as_deref().map(Version::parse).transpose();
     let version = version.map_err(|e| miette!("`--version` isn't a version: {e}"))?;
-    let expected = expected(add)?;
+    let expected = expected(add.hash.as_deref())?;
 
     let source = Source::of(name, add.from.as_deref())?;
+    let release = look(name, &source, version.as_ref())?;
+    if wanted(&source, &release, expected.as_ref())? {
+        download(release, add.symbols.is_some())?;
+    }
+    Ok(())
+}
+
+/// The release of `name` in `source`: exactly `version`, or the newest.
+fn look(name: &Name, source: &Source, version: Option<&Version>) -> Result<Release> {
     let looking = ui::spinner(format!("looking for {name} in {source}"));
-    let release = source.release(version.as_ref());
+    let release = source.release(version);
     ui::finish_spinner(looking);
     let release = release?;
-    let manifest = &release.manifest;
     if let Some(newer) = &release.passed_over {
         ui::note(format!("not the newest: this comline can't use {newer}"));
     }
+    Ok(release)
+}
 
-    check_expected(expected.as_ref(), &manifest.hash)?;
-    if intact(&release)?.is_none()
-        && !source.official
-        && expected.is_none()
-        && !accepted(&source, &release)?
+/// Whether to install `release`: anyone's but Comline's own is asked about,
+/// unless it's here already or it's the file `expected`.
+fn wanted(source: &Source, release: &Release, expected: Option<&Digest>) -> Result<bool> {
+    check_expected(expected, &release.manifest.hash)?;
+    let settled = source.official || expected.is_some() || intact(release)?.is_some();
+    if settled || accepted(source, release)? {
+        return Ok(true);
+    }
+    ui::note("Cancelled: nothing was installed");
+    Ok(false)
+}
+
+/// `comline component update [<name>] [--hash <hash>]`.
+pub fn update(name: Option<&str>, hash: Option<&str>) -> Result<()> {
+    let only = name.map(parse_name).transpose()?;
+    let expected = expected(hash)?;
+    let store = store()?;
+    let Listing {
+        components,
+        problems,
+    } = store.list();
+    for problem in &problems {
+        ui::warn(problem.to_string());
+    }
+    let mut names: Vec<&Name> = components.iter().map(|c| &c.manifest.name).collect();
+    names.dedup();
+    if let Some(only) = &only {
+        names.retain(|name| *name == only);
+        if names.is_empty() {
+            return Err(not_installed(only));
+        }
+    } else if names.is_empty() {
+        ui::note("No components installed");
+    }
+
+    // One that can't be updated doesn't keep the others from it.
+    let mut failed = None;
+    for name in names {
+        let mut versions = components.iter().filter(|c| c.manifest.name == *name);
+        let from = versions.find_map(|c| c.manifest.repository.as_deref());
+        if from.is_none() && !name.is_official() {
+            if only.is_some() {
+                return Err(miette!(
+                    help = format!(
+                        "say which repository releases it, once: `comline component add {name} \
+                         --from <https address>`"
+                    ),
+                    "`{name}` was installed from a file, so where to look for a newer one isn't known"
+                ));
+            }
+            ui::note(format!("{name} was installed from a file: skipped"));
+            continue;
+        }
+        if let Err(e) = update_one(&store, name, from, expected.as_ref()) {
+            match failed {
+                None => failed = Some(e),
+                Some(_) => ui::warn(format!("`{name}`: {e}")),
+            }
+        }
+    }
+    failed.map_or(Ok(()), Err)
+}
+
+/// Installs the newest release of `name`, if it's newer than what's installed.
+/// The older version stays: a project may name it.
+fn update_one(
+    store: &Store,
+    name: &Name,
+    from: Option<&str>,
+    expected: Option<&Digest>,
+) -> Result<()> {
+    // Comline's own come from its repositories, whatever the store says.
+    let source = Source::of(name, from.filter(|_| !name.is_official()))?;
+    let release = look(name, &source, None)?;
+    let Some(current) = store.find(name, None) else {
+        return Err(not_installed(name));
+    };
+    let old = &current.manifest;
+    let usable = check_description(name.as_str(), &old.description).is_ok();
+    if usable
+        && release
+            .manifest
+            .version
+            .cmp_precedence(&old.version)
+            .is_le()
     {
-        ui::note("Cancelled: nothing was installed");
+        ui::success(format!("{} is the newest", title(&current)));
         return Ok(());
     }
-    download(release, add.symbols.is_some())
+    if !wanted(&source, &release, expected)? {
+        return Ok(());
+    }
+    download(release, current.has_symbols())?;
+    ui::note(format!(
+        "  {} stays installed, for projects that name it: `comline component remove {name} \
+         --version {}` removes it",
+        old.version, old.version
+    ));
+    Ok(())
 }
 
 /// `release` as it's installed already, undamaged.
@@ -125,6 +226,7 @@ pub fn download(release: Release, with_symbols: bool) -> Result<()> {
         name: manifest.name.clone(),
         wasm,
         stated: Some(release.manifest),
+        repository: Some(release.repository),
         symbols,
     })
 }
@@ -149,7 +251,7 @@ fn add_file(add: &Add) -> Result<()> {
             ))
         }
     };
-    check_expected(expected(add)?.as_ref(), &Digest::of(&wasm))?;
+    check_expected(expected(add.hash.as_deref())?.as_ref(), &Digest::of(&wasm))?;
     let name = match (&add.name, &stated) {
         (Some(name), _) => parse_name(name)?,
         (None, Some(stated)) => stated.name.clone(),
@@ -165,6 +267,7 @@ fn add_file(add: &Add) -> Result<()> {
         name,
         wasm,
         stated,
+        repository: None,
         symbols,
     })
 }
@@ -180,8 +283,8 @@ fn unpacked(file: &Path) -> Result<(Vec<u8>, Option<Manifest>)> {
     Ok((archived.wasm, archived.manifest))
 }
 
-fn expected(add: &Add) -> Result<Option<Digest>> {
-    let hash = add.hash.as_deref().map(str::parse).transpose();
+fn expected(hash: Option<&str>) -> Result<Option<Digest>> {
+    let hash = hash.map(str::parse).transpose();
     hash.map_err(|e: String| miette!("{e}"))
 }
 
@@ -225,6 +328,7 @@ fn install(ready: Ready) -> Result<()> {
         name,
         wasm,
         stated,
+        repository,
         symbols,
     } = ready;
     let store = store()?;
@@ -254,6 +358,7 @@ fn install(ready: Ready) -> Result<()> {
             description,
             symbols: stated.as_ref().and_then(|s| s.symbols),
             source: stated.as_ref().and_then(|s| s.source),
+            repository,
         })
         .map_err(report)?;
     let title = title(&installed);
@@ -313,10 +418,7 @@ pub fn remove(name: &str, version: Option<&str>) -> Result<()> {
         .collect();
     let versions = versions.join(", ");
     if found.is_empty() {
-        return Err(miette!(
-            help = "`comline component list` shows what is",
-            "`{name}` isn't installed"
-        ));
+        return Err(not_installed(&name));
     }
     if let Some(version) = version {
         found.retain(|c| c.manifest.version.to_string() == version);
@@ -340,6 +442,13 @@ pub fn remove(name: &str, version: Option<&str>) -> Result<()> {
     store.remove(component).map_err(report)?;
     ui::success(format!("Removed {}", title(component)));
     Ok(())
+}
+
+fn not_installed(name: &Name) -> miette::Report {
+    miette!(
+        help = "`comline component list` shows what is",
+        "`{name}` isn't installed"
+    )
 }
 
 fn report(e: comline_components::Error) -> miette::Report {

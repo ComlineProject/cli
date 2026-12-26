@@ -43,6 +43,8 @@ pub struct Source {
 pub struct Release {
     pub manifest: Manifest,
     archives: Archives,
+    /// The address of the repository it's from.
+    pub repository: String,
     /// The address its files are under.
     files: String,
     /// Why a newer one was passed over.
@@ -210,6 +212,7 @@ impl Source {
         Ok(Release {
             manifest,
             archives,
+            repository: self.repository.clone(),
             files,
             passed_over: None,
         })

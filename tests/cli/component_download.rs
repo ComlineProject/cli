@@ -123,10 +123,22 @@ pub struct Built {
 
 impl Built {
     pub fn new(temp: &Path, name: &str) -> Self {
-        let temp = temp.join("build");
+        Self::at(temp, name, "0.1.0")
+    }
+
+    /// The same, stating another `version`, which has to be as long.
+    fn at(temp: &Path, name: &str, version: &str) -> Self {
+        let temp = temp.join(format!("build-{}-{version}", name.replace('/', "-")));
         fs::create_dir(&temp).unwrap();
         let generator = wasm(&temp, "real");
-        with_section(&generator, "build_id", b"one");
+        let mut bytes = fs::read(&generator).unwrap();
+        for at in 0..bytes.len() - version.len() {
+            if bytes[at..].starts_with(b"0.1.0") {
+                bytes[at..at + version.len()].copy_from_slice(version.as_bytes());
+            }
+        }
+        fs::write(&generator, bytes).unwrap();
+        with_section(&generator, "build_id", name.as_bytes());
         let symbols = temp.join("symbols.wasm");
         fs::copy(&generator, &symbols).unwrap();
         with_section(&symbols, ".debug_line", b"lines");
@@ -255,7 +267,7 @@ fn what_is_not_as_its_release_says_is_not_installed() {
         .code(1)
         .stderr(contains("that `--hash` asks for"));
     // Other files, larger or not.
-    let wasm = fs::read(temp.join("build/symbols.wasm")).unwrap();
+    let wasm = fs::read(temp.join("build-acme-rust-0.1.0/symbols.wasm")).unwrap();
     let swapped = archive(&[(format!("{BIN}/{BIN}.wasm"), &wasm)]);
     let mut resized = release.clone();
     resized["archives"]["component"]["size"] = json!(swapped.len());
@@ -333,6 +345,117 @@ fn what_is_not_there_is_an_error_that_says_so() {
         add(&args).assert().code(1).stderr(contains(words));
     }
     assert_eq!(repository.asked.lock().unwrap().len(), before);
+}
+
+/// `name version` of each installed component.
+fn installed(temp: &Path) -> Vec<String> {
+    let listed = listed(temp);
+    let shown = |c: &Value| {
+        let text = |key: &str| c[key].as_str().unwrap().to_string();
+        format!("{} {}", text("name"), text("version"))
+    };
+    let components = listed["components"].as_array().unwrap();
+    components.iter().map(shown).collect()
+}
+
+#[test]
+fn an_update_installs_the_newest_release_beside_the_old_one() {
+    let temp = tempfile::tempdir().unwrap();
+    let temp = temp.path();
+    let old = Built::new(temp, "acme/rust");
+    let new = Built::at(temp, "acme/rust", "0.2.0");
+    let repository = Repository::new();
+    repository.release(&old, "0.1.0");
+    let add = ["add", "acme/rust", "--symbols", "--from"];
+    let add = [&add[..], &[&repository.address, "--hash", old.hash()]].concat();
+    component(temp, &add).assert().success();
+    assert_eq!(
+        listed(temp)["components"][0]["repository"],
+        json!(repository.address)
+    );
+    component(temp, &["update"])
+        .assert()
+        .success()
+        .stderr(contains("acme/rust 0.1.0 is the newest"));
+
+    // Where it comes from is known, and it's still not Comline's own.
+    repository.release(&new, "0.2.0");
+    component(temp, &["update"])
+        .assert()
+        .code(2)
+        .stderr(contains("it isn't one of Comline's own"))
+        .stderr(contains(new.hash()));
+    let other = component(temp, &["update", "acme/rust", "--hash", old.hash()]);
+    { other }.assert().failure().stderr(contains(new.hash()));
+    assert_eq!(installed(temp), ["acme/rust 0.1.0"]);
+
+    component(temp, &["update", "acme/rust", "--hash", new.hash()])
+        .assert()
+        .success()
+        .stderr(contains("Installed acme/rust 0.2.0"))
+        .stderr(contains("with its debug symbols"))
+        .stderr(contains("remove acme/rust --version 0.1.0"));
+    assert_eq!(installed(temp), ["acme/rust 0.2.0", "acme/rust 0.1.0"]);
+    component(temp, &["update"])
+        .assert()
+        .success()
+        .stderr(contains("acme/rust 0.2.0 is the newest"));
+}
+
+/// Comline's own is updated without a question, whatever happens to the others.
+#[test]
+fn an_update_goes_on_past_what_it_cannot_update() {
+    let temp = tempfile::tempdir().unwrap();
+    let temp = temp.path();
+    let (acme, own) = (Repository::new(), Repository::new());
+    let update = |args: &[&str]| {
+        let mut command = component(temp, &[&["update"], args].concat());
+        command.env("COMLINE_TEST_REPOSITORIES", own.owner());
+        command
+    };
+    update(&[])
+        .assert()
+        .success()
+        .stderr(contains("No components installed"));
+    update(&["comline/rust"])
+        .assert()
+        .failure()
+        .stderr(contains("`comline/rust` isn't installed"));
+
+    let theirs = Built::new(temp, "acme/rust");
+    acme.release(&theirs, "0.1.0");
+    let add = ["add", "acme/rust", "--from", &acme.address, "--hash"];
+    let add = [&add[..], &[theirs.hash()]].concat();
+    component(temp, &add).assert().success();
+    acme.release(&Built::at(temp, "acme/rust", "0.2.0"), "0.2.0");
+
+    // From files: Comline's own is found all the same, anyone else's isn't.
+    for name in ["acme/filed", "comline/rust"] {
+        let file = wasm(temp, "real");
+        with_section(&file, "build_id", name.as_bytes());
+        let add = ["add", "real.wasm", "--name", name];
+        component(temp, &add).assert().success();
+    }
+    own.release(&Built::at(temp, "comline/rust", "0.2.0"), "0.2.0");
+
+    update(&[])
+        .assert()
+        .code(2)
+        .stderr(contains("acme/filed was installed from a file: skipped"))
+        .stderr(contains("`acme/rust` 0.2.0"))
+        .stderr(contains("Installed comline/rust 0.2.0"));
+    let after = [
+        "acme/filed 0.1.0",
+        "acme/rust 0.1.0",
+        "comline/rust 0.2.0",
+        "comline/rust 0.1.0",
+    ];
+    assert_eq!(installed(temp), after);
+    assert_eq!(own.asked_for("-symbols.tar.gz"), 0, "it had none");
+    update(&["acme/filed"])
+        .assert()
+        .failure()
+        .stderr(contains("component add acme/filed"));
 }
 
 /// How a sealed network gets one: the release's files, carried there.
