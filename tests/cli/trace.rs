@@ -109,6 +109,11 @@ impl Watching {
         next(&self.err, parts)
     }
 
+    /// The lines on stderr until the next that has all of `parts`, and that one.
+    fn said_until(&self, parts: &[&str]) -> Vec<String> {
+        until(&self.err, parts)
+    }
+
     /// Let the program of a run go on.
     fn go(&mut self) {
         self.child.stdin.as_mut().unwrap().write_all(b"\n").unwrap();
@@ -146,12 +151,19 @@ fn lines(from: impl Read + Send + 'static) -> Receiver<String> {
 }
 
 fn next(from: &Receiver<String>, parts: &[&str]) -> String {
+    until(from, parts).pop().unwrap()
+}
+
+fn until(from: &Receiver<String>, parts: &[&str]) -> Vec<String> {
     let mut seen = Vec::new();
     loop {
         match from.recv_timeout(Duration::from_secs(60)) {
-            Ok(line) if parts.iter().all(|part| line.contains(part)) => return line,
             Ok(line) => seen.push(line),
             Err(why) => panic!("no line with {parts:?} ({why}) in {seen:#?}"),
+        }
+        let last = seen.last().unwrap();
+        if parts.iter().all(|part| last.contains(part)) {
+            return seen;
         }
     }
 }
@@ -371,17 +383,61 @@ fn without_a_package_calls_have_their_numbers() {
     watching.said(&["shown by their numbers", "--path <dir>"]);
 }
 
-/// What a killed process leaves is its file, without the lock.
+/// Whichever it opens, and whenever. Each has a connection and requests with the same
+/// numbers, as two versions of the runtime in one program would.
+#[test]
+fn all_the_traces_of_a_process_are_followed() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let (one, unused) = (runtime.trace(), runtime.trace());
+    let mut first = one.recording();
+    open(&mut first, 1);
+    let watching = runtime.watch(temp.path());
+    watching.said(&["following "]);
+    send(&mut first, 2, 5, 1);
+    reply(&mut first, 1, OutcomeKind::Ok);
+    watching.line(&["function 5", "request 1 ", " ok"]);
+
+    let two = runtime.trace();
+    let mut second = two.recording();
+    open(&mut second, 1);
+    send(&mut first, 2, 5, 2);
+    send(&mut second, 2, 6, 2);
+    reply(&mut first, 2, OutcomeKind::Ok);
+    reply(&mut second, 2, OutcomeKind::Fault);
+    // The one that was just opened is found a little later.
+    watching.line(&["function 5", "request 2 ", " ok"]);
+    watching.line(&["function 6", "request 2 ", "the peer couldn't answer"]);
+
+    // It goes on until the last is closed.
+    drop((first, one, unused));
+    watching.line(&["connection ended"]);
+    send(&mut second, 2, 6, 3);
+    reply(&mut second, 3, OutcomeKind::Ok);
+    watching.line(&["function 6", "request 3 ", " ok"]);
+    drop((second, two));
+    let rest = watching.rest();
+    let title = rest.iter().position(|line| line.contains(" - ended - "));
+    let table = rest[title.unwrap()..].join("\n");
+    assert!(table.contains("0 connections"), "{table}");
+    assert!(table.contains("function 5"), "{table}");
+    assert!(table.contains("function 6"), "{table}");
+}
+
+/// What a killed process leaves is its file, without the lock. Two that had the same id
+/// aren't taken for one.
 #[test]
 fn the_last_of_a_process_that_was_killed_is_shown() {
     let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
-    let trace = runtime.trace();
-    let mut recording = trace.recording();
-    open(&mut recording, 1);
-    send(&mut recording, 2, 5, 1);
-    reply(&mut recording, 1, OutcomeKind::Ok);
-    let left = runtime.traces().join("1.ctrace");
-    fs::copy(trace.path(), &left).unwrap();
+    for (request, name) in [(2, "stock"), (1, "shop")] {
+        let builder = LiveTrace::builder().directory(runtime.traces());
+        let trace = builder.program(name).open().unwrap();
+        let mut recording = trace.recording();
+        open(&mut recording, 1);
+        send(&mut recording, 2, 5, request);
+        reply(&mut recording, request, OutcomeKind::Ok);
+        let left = runtime.traces().join(format!("1-{request}.ctrace"));
+        fs::copy(trace.path(), &left).unwrap();
+    }
 
     let output = runtime
         .command(temp.path(), &["--plain", "trace", "watch", "1"])
@@ -393,9 +449,15 @@ fn the_last_of_a_process_that_was_killed_is_shown() {
     );
     assert!(output.status.success(), "{err}");
     assert!(err.contains("this is the last it recorded"), "{err}");
+    // By when they recorded.
     let mut lines = out.lines();
-    assert!(lines.next().unwrap().ends_with(" ok"), "{out}");
-    assert!(lines.next().unwrap().contains(" - ended - "), "{out}");
+    for (request, name) in [("request 2 ", "stock"), ("request 1 ", "shop")] {
+        let mut from = lines.by_ref().skip_while(|line| !line.contains(request));
+        assert!(from.next().unwrap().ends_with(" ok"), "{out}");
+        let title = from.next().unwrap();
+        assert!(title.starts_with(&format!("{name} - process ")), "{out}");
+        assert!(title.contains(" - ended - "), "{out}");
+    }
 }
 
 #[test]
@@ -698,13 +760,22 @@ fn a_program() {
             let _recording = call(&trace, 1);
             std::process::abort();
         }
-        "records twice" => {
-            let (one, two) = (trace(), trace());
+        "has several traces" => {
+            let (_unused, one) = (trace(), trace());
+            let _first = call(&one, 1);
             wait();
-            let recordings = (call(&one, 1), call(&two, 2));
+            let two = trace();
+            let _second = call(&two, 2);
             wait();
-            drop((recordings.0, one));
-            wait();
+        }
+        // Until there's a file with its name.
+        "waits" => {
+            let trace = trace();
+            let _recording = call(&trace, 1);
+            let name = std::env::var("COMLINE_TRACE_NAME").unwrap();
+            while !Path::new(&name).exists() {
+                thread::sleep(Duration::from_millis(10));
+            }
         }
         _ => {}
     }
@@ -804,18 +875,42 @@ fn the_traces_of_commands_that_crash_are_kept() {
 #[test]
 fn one_process_of_a_run_is_shown_at_a_time() {
     let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
-    let command = runtime.run(temp.path(), &["--plain"], "records twice");
+    let mut command = runtime.command(temp.path(), &["--plain", "trace", "run", "sh", "-c"]);
+    let program = "\"$0\" --exact trace::a_program --ignored --nocapture";
+    let script =
+        format!("COMLINE_TRACE_NAME=shop {program} & COMLINE_TRACE_NAME=stock {program}; wait");
+    command.arg(script).arg(std::env::current_exe().unwrap());
+    command.env("COMLINE_TEST_PROGRAM", "waits");
     let mut running = Watching::start(command);
-    running.said(&["shop (process ", "records too: `comline trace watch "]);
-    running.go();
-    running.said(&["request 1 "]);
-    running.go();
-    running.said(&[" - ended - "]);
-    running.said(&["following shop (process "]);
-    running.said(&["request 2 "]);
-    running.go();
-    running.said(&[" - ended - "]);
+    let other = running.said(&["records too: `comline trace watch "]);
+    let (first, second) = match other.contains("shop (process ") {
+        true => ("stock", "shop"),
+        false => ("shop", "stock"),
+    };
+    for name in [first, second] {
+        fs::write(temp.path().join(name), "").unwrap();
+        running.said(&[&format!("{name} - process "), " - ended - "]);
+        running.said(&["function 5"]);
+    }
     assert_eq!(running.code(), Some(0));
+}
+
+#[test]
+fn all_the_traces_of_a_commands_process_are_shown() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let command = runtime.run(temp.path(), &["--plain"], "has several traces");
+    let mut running = Watching::start(command);
+    let mut said = running.said_until(&["request 1 ", " ok"]);
+    running.go();
+    said.extend(running.said_until(&["request 2 ", " ok"]));
+    running.go();
+    said.extend(running.said_until(&["shop - process ", " - ended - "]));
+    assert_eq!(running.code(), Some(0));
+
+    let of_others = said.iter().filter(|line| line.contains("records too"));
+    assert_eq!(of_others.count(), 0, "{said:#?}");
+    let followed = said.iter().filter(|line| line.contains("following "));
+    assert_eq!(followed.count(), 1, "{said:#?}");
 }
 
 #[test]

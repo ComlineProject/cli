@@ -24,7 +24,7 @@ use super::find::{
 use crate::commands::locate;
 use crate::trace::metrics::{Metrics, Seen, CONTENT_TYPE};
 use crate::trace::names::Names;
-use crate::trace::watch::{open_connections, Watch};
+use crate::trace::watch::{open_connections, Reader, Watch};
 use crate::ui;
 
 /// How many are answered at the same time.
@@ -102,6 +102,7 @@ struct Reading {
 
 struct Followed {
     live: Live,
+    reader: Reader,
     watch: Watch,
     program: String,
 
@@ -130,8 +131,9 @@ impl Reading {
             let process = process(&live);
             let shown = process.to_string();
             ui::note(format!("following {shown}"));
-            let watch = Watch::new(live.region(), self.names.clone());
+            let mut watch = Watch::new(self.names.clone());
             let followed = Followed {
+                reader: watch.follow(live.region()),
                 live,
                 watch,
                 program: process.name.unwrap_or_else(|| "unknown".into()),
@@ -168,7 +170,8 @@ impl Reading {
     fn read(&mut self, metrics: &Mutex<Metrics>) {
         let mut unnamed = Vec::new();
         for followed in self.followed.values_mut() {
-            let events = followed.watch.read(followed.live.region());
+            let trace = (followed.live.region(), &mut followed.reader);
+            let events = followed.watch.read([trace]);
             if !events.is_empty() {
                 lock(metrics).add(&followed.program, &events);
             }

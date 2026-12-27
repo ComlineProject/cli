@@ -7,12 +7,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use comline_trace::live::Live;
-use comline_trace::Header;
 
 use super::find::process;
 use crate::trace::names::Names;
 use crate::trace::view::{self, Line, Process};
-use crate::trace::watch::{open_connections, Event, Watch};
+use crate::trace::watch::{open_connections, Event, Reader, Watch};
 use crate::ui;
 
 /// How many calls to keep for a terminal: more than it has lines.
@@ -20,7 +19,10 @@ const KEPT: usize = 300;
 
 pub struct Followed {
     pub process: Process,
-    live: Live,
+
+    /// All that it has, as far as they were found.
+    traces: Vec<Trace>,
+
     watch: Watch,
 
     /// Where names come from.
@@ -33,35 +35,99 @@ pub struct Followed {
     told: bool,
 }
 
+struct Trace {
+    live: Live,
+    reader: Reader,
+
+    /// Whether the process closed it, and is done with its connections.
+    closed: bool,
+}
+
+impl Trace {
+    fn connections(&self) -> usize {
+        open_connections(self.live.region())
+    }
+}
+
 impl Followed {
+    /// The process whose first trace is `live`.
     pub fn new(live: Live, package: Option<PathBuf>) -> Self {
         let names = Rc::new(RefCell::new(Names::new(package.clone())));
-        Self {
+        let mut followed = Self {
             process: process(&live),
-            watch: Watch::new(live.region(), names),
-            live,
+            traces: Vec::new(),
+            watch: Watch::new(names),
             package,
             latest: VecDeque::new(),
             told: false,
+        };
+        followed.take(live);
+        followed
+    }
+
+    /// Follow one more trace of the process, unless it's followed already.
+    pub fn take(&mut self, live: Live) {
+        // It has no two that started at the same time.
+        let started = |live: &Live| {
+            let header = live.region().header();
+            (header.started, header.started_unix)
+        };
+        let new = started(&live);
+        if self.traces.iter().all(|trace| started(&trace.live) != new) {
+            self.traces.push(Trace {
+                reader: self.watch.follow(live.region()),
+                live,
+                closed: false,
+            });
         }
     }
 
     pub fn is_running(&self) -> bool {
-        self.live.is_running()
+        self.traces.iter().any(|trace| trace.live.is_running())
     }
 
-    pub fn header(&self) -> Header<'_> {
-        self.live.region().header()
+    /// When it began to record: what the times of what it did count from.
+    pub fn started(&self) -> u64 {
+        self.watch.started()
     }
 
     /// What it did since the last time.
     pub fn read(&mut self) -> Vec<Event> {
-        let events = self.watch.read(self.live.region());
+        // Asked first, so that the last there is in one is read.
+        for trace in &mut self.traces {
+            trace.closed = !trace.live.is_running() && trace.connections() == 0;
+        }
+        let traces = self.traces.iter_mut();
+        let traces = traces.map(|trace| (trace.live.region(), &mut trace.reader));
+        let events = self.watch.read(traces);
+        self.let_go();
+
         let new = &events[events.len().saturating_sub(KEPT)..];
         self.latest.extend(new.iter().cloned());
+        // A trace that was found just now has some from before.
+        self.latest.make_contiguous().sort_by_key(|event| event.at);
         let over = self.latest.len().saturating_sub(KEPT);
         self.latest.drain(..over);
         events
+    }
+
+    /// Close what the process closed: their memory is only there for this one now.
+    fn let_go(&mut self) {
+        if self.traces.iter().all(|trace| trace.closed) {
+            return;
+        }
+        let watch = &mut self.watch;
+        self.traces.retain(|trace| {
+            if trace.closed {
+                watch.close(&trace.reader);
+            }
+            !trace.closed
+        });
+    }
+
+    /// How many connections are open.
+    fn connections(&self) -> usize {
+        self.traces.iter().map(Trace::connections).sum()
     }
 
     /// Why calls are shown by their numbers, once, if some are.
@@ -72,8 +138,7 @@ impl Followed {
 
     /// What it all came to.
     pub fn totals(&self, running: bool) -> Vec<Line> {
-        let connections = open_connections(self.live.region());
-        let title = view::title(&self.process, running, connections, ui::plain());
+        let title = view::title(&self.process, running, self.connections(), ui::plain());
         let mut lines = vec![title];
         lines.extend(view::table(self.watch.rows(!running)));
         lines.push(view::footnote());
@@ -82,9 +147,8 @@ impl Followed {
 
     /// What it does now, in `height` lines at most.
     pub fn now(&self, height: usize) -> Vec<Line> {
-        let region = self.live.region();
         let mut lines = vec![
-            view::title(&self.process, true, open_connections(region), false),
+            view::title(&self.process, true, self.connections(), false),
             Line::default(),
         ];
         lines.extend(view::table(self.watch.rows(false)));
@@ -98,9 +162,8 @@ impl Followed {
         // The newest calls get the lines that are left, and at least a few.
         let left = height.saturating_sub(lines.len()).max(height / 3);
         lines.truncate(height - left);
-        let header = region.header();
         let newest = self.latest.iter().rev().take(left).rev();
-        lines.extend(newest.map(|event| view::event(event, &header)));
+        lines.extend(newest.map(|event| view::event(event, self.started())));
         lines
     }
 }

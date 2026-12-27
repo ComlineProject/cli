@@ -1,5 +1,7 @@
 //! Finding the processes that record, and the package their calls are named from.
 
+use std::collections::BTreeMap;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -15,7 +17,7 @@ use crate::trace::view::Process;
 /// more than a busy process writes in this time.
 pub const READ_EVERY: Duration = Duration::from_millis(10);
 
-/// How often to look for a process that isn't there yet.
+/// How often to look for a process, or a trace of one, that isn't there yet.
 pub const LOOK_EVERY: Duration = Duration::from_millis(200);
 
 /// The package to take names from: `config`'s or the nearest. Without one,
@@ -55,23 +57,29 @@ pub fn paths(directory: &Path) -> Result<Vec<PathBuf>> {
         .wrap_err_with(|| format!("failed to look for traces in `{}`", directory.display()))
 }
 
-/// The trace of the process `wanted`. If it's gone, what it left.
-pub fn open(directory: &Path, wanted: u32) -> Result<Live> {
+/// The traces of the process `wanted`, together. If it's gone, what it left, each by
+/// itself: others can have had the same id, as all that a container starts have.
+pub fn open(directory: &Path, wanted: u32) -> Result<Vec<Vec<Live>>> {
     let mut paths = paths(directory)?;
     paths.retain(|path| id(path) == Some(wanted));
-    let mut found = None;
+    let mut found = Vec::new();
     for path in &paths {
-        let live = Live::open(path)
-            .into_diagnostic()
-            .wrap_err_with(|| format!("failed to read the trace in `{}`", path.display()))?;
-        // One that was killed can have had the same id.
-        if live.is_running() {
-            return Ok(live);
+        match Live::open(path) {
+            // It can close one between it being listed and opened.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            live => {
+                found.push(live.into_diagnostic().wrap_err_with(|| {
+                    format!("failed to read the trace in `{}`", path.display())
+                })?)
+            }
         }
-        found = Some(live);
     }
-    if let Some(live) = found {
-        return Ok(live);
+    let (running, left): (Vec<_>, Vec<_>) = found.into_iter().partition(Live::is_running);
+    if !running.is_empty() {
+        return Ok(vec![in_order(running)]);
+    }
+    if !left.is_empty() {
+        return Ok(in_order(left).into_iter().map(|live| vec![live]).collect());
     }
 
     let running = running(directory)?;
@@ -88,26 +96,33 @@ pub fn open(directory: &Path, wanted: u32) -> Result<Live> {
     .into())
 }
 
-/// The processes that record now, with the first trace of each.
-pub fn running(directory: &Path) -> Result<Vec<Live>> {
-    let mut paths = paths(directory)?;
-    paths.sort_by_key(|path| id(path));
-    let mut running: Vec<Live> = Vec::new();
-    let mut last = None;
-    for path in &paths {
-        if last.is_some() && last == id(path) {
-            continue;
-        }
+/// In the order they were opened.
+fn in_order(mut traces: Vec<Live>) -> Vec<Live> {
+    traces.sort_by_key(|live| live.region().header().started_unix);
+    traces
+}
+
+/// The processes that record now, each with all its traces.
+pub fn running(directory: &Path) -> Result<Vec<Vec<Live>>> {
+    let mut running: BTreeMap<Option<u32>, Vec<Live>> = BTreeMap::new();
+    for path in paths(directory)? {
         // One can end between being listed and being opened.
-        let Ok(live) = Live::open(path) else {
+        let Ok(live) = Live::open(&path) else {
             continue;
         };
         if live.is_running() {
-            running.push(live);
-            last = id(path);
+            running.entry(id(&path)).or_default().push(live);
         }
     }
-    Ok(running)
+    Ok(running.into_values().map(in_order).collect())
+}
+
+/// The traces that the process `wanted` has now.
+pub fn of(directory: &Path, wanted: u32) -> Vec<Live> {
+    let paths = traces(directory).unwrap_or_default();
+    let its = paths.iter().filter(|path| id(path) == Some(wanted));
+    let its = its.flat_map(|path| Live::open(path));
+    in_order(its.filter(Live::is_running).collect())
 }
 
 /// Which process a trace is of, by the name its program gives itself. A trace from
@@ -136,8 +151,9 @@ fn executable(id: u32) -> Option<String> {
     Some(name.to_string())
 }
 
-pub fn list(running: &[Live]) -> String {
-    let processes = running.iter().map(process).map(|process| {
+pub fn list(running: &[Vec<Live>]) -> String {
+    let processes = running.iter().flat_map(|traces| traces.first());
+    let processes = processes.map(process).map(|process| {
         let name = process.name.unwrap_or_default();
         format!("{} {name}", process.id).trim_end().to_string()
     });

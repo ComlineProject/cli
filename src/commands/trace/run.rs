@@ -198,6 +198,17 @@ impl View {
     }
 }
 
+/// Whether the process that has `traces` runs.
+fn is_running(traces: &[Live]) -> bool {
+    traces.iter().any(Live::is_running)
+}
+
+/// Whether `traces` are the process `id`'s.
+fn is_of(traces: &[Live], id: u32) -> bool {
+    let first = traces.first();
+    first.is_some_and(|live| live.region().header().process == id)
+}
+
 /// The processes of a run, one of which is shown at a time.
 struct Run {
     view: View,
@@ -206,11 +217,11 @@ struct Run {
 
     shown: Option<Followed>,
 
-    /// Those to show next.
-    next: VecDeque<Live>,
+    /// Those to show next, each with its traces.
+    next: VecDeque<Vec<Live>>,
 
     /// Those that recorded while another one was shown.
-    others: Vec<Live>,
+    others: Vec<Vec<Live>>,
 
     /// Whether there was any to show.
     any: bool,
@@ -233,16 +244,28 @@ impl Run {
     fn follow(&mut self, arrived: Vec<Live>) {
         for live in arrived {
             self.any = true;
-            let shown = self.shown.as_ref().is_some_and(Followed::is_running);
-            if !shown && !self.next.iter().any(Live::is_running) {
-                self.next.push_back(live);
+            let process = process(&live);
+            // One more of a process that's there already.
+            let shown = self.shown.as_mut();
+            if let Some(shown) = shown.filter(|shown| shown.process.id == process.id) {
+                shown.take(live);
                 continue;
             }
-            let process = process(&live);
+            let mut there = self.next.iter_mut().chain(&mut self.others);
+            if let Some(traces) = there.find(|traces| is_of(traces, process.id)) {
+                traces.push(live);
+                continue;
+            }
+
+            let shown = self.shown.as_ref().is_some_and(Followed::is_running);
+            if !shown && !self.next.iter().any(|traces| is_running(traces)) {
+                self.next.push_back(vec![live]);
+                continue;
+            }
             let watch = watch(process.id, &self.directory);
             self.view
                 .say(format!("{process} records too: `{watch}` shows it"));
-            self.others.push(live);
+            self.others.push(vec![live]);
         }
 
         loop {
@@ -257,10 +280,12 @@ impl Run {
                 self.totals(&mut followed, false);
             }
 
-            let Some(live) = self.pick() else {
+            let mut traces = self.pick().into_iter().flatten();
+            let Some(first) = traces.next() else {
                 return;
             };
-            let followed = Followed::new(live, self.package.clone());
+            let mut followed = Followed::new(first, self.package.clone());
+            traces.for_each(|live| followed.take(live));
             if matches!(self.view, View::Lines) {
                 self.view.say(format!("following {}", followed.process));
             }
@@ -268,9 +293,9 @@ impl Run {
         }
     }
 
-    fn pick(&mut self) -> Option<Live> {
+    fn pick(&mut self) -> Option<Vec<Live>> {
         self.next.pop_front().or_else(|| {
-            let running = self.others.iter().position(Live::is_running)?;
+            let running = self.others.iter().position(|traces| is_running(traces))?;
             Some(self.others.remove(running))
         })
     }
@@ -279,8 +304,8 @@ impl Run {
         let events = followed.read();
         // Drawn, they're in the area.
         if matches!(self.view, View::Lines) {
-            let header = followed.header();
-            let lines = events.iter().map(|event| view::event(event, &header));
+            let lines = events.iter();
+            let lines = lines.map(|event| view::event(event, followed.started()));
             self.view.print(&lines.collect::<Vec<_>>());
             if let Some(why) = followed.unnamed() {
                 self.view.say(why);
