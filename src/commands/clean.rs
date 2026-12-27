@@ -15,6 +15,7 @@ use crate::commands::locate;
 use crate::ui;
 use comline_codegen::config::{self as gen_config, DeclaredLang, Overrides};
 use comline_codegen_pipeline::locate::Located;
+use comline_codegen_pipeline::output;
 
 pub fn run(
     work_dir: &Path,
@@ -56,13 +57,14 @@ pub fn run(
 
 /// Best-effort list of what `generation` would have written, resolved the same way
 /// it resolves it (`comline.toml` `[generate]`, else the congregation's
-/// declared languages). For each target this is the whole output root when it is
-/// a real sub-directory, otherwise the individual rendered files. Empty if the
-/// package does not currently compile.
+/// declared languages). For each target this is the whole output root, or the
+/// individual rendered files when a target `target` leaves out has its own
+/// there. Empty if the package does not currently compile. An output root
+/// `generation` would refuse is an error here too ([`output::check`]).
 ///
 /// `target` narrows it to one language (`--target`), matched the way
 /// `generation --target` matches it. A language no target matches is an error;
-/// with no `target`, nothing here fails.
+/// with no `target`, targets that don't resolve are nothing to clean.
 fn generated_files_for(located: Located, target: Option<&str>) -> Result<Vec<PathBuf>> {
     let Located {
         toml: cfg,
@@ -108,6 +110,9 @@ fn generated_files_for(located: Located, target: Option<&str>) -> Result<Vec<Pat
         Err(e) if target.is_some() => return Err(e),
         Err(_) => return Ok(Vec::new()),
     };
+    for t in &targets {
+        output::check(t, work_dir, &package)?;
+    }
     // The targets `target` leaves out. One whose output root is a selected
     // target's root, or inside it, keeps that root: only the selected files go.
     let others = match target {
@@ -122,16 +127,16 @@ fn generated_files_for(located: Located, target: Option<&str>) -> Result<Vec<Pat
     let registry = crate::components::generators();
     let mut files = Vec::new();
     for t in &targets {
-        // A dedicated output directory: remove it wholesale (stale files too).
-        if t.out != work_dir && t.out.is_dir() && !others.iter().any(|o| o.out.starts_with(&t.out))
-        {
+        if !t.out.is_dir() {
+            continue;
+        }
+        // Remove it wholesale (stale files too): it's generated code only.
+        if !others.iter().any(|o| o.out.starts_with(&t.out)) {
             files.push(t.out.clone());
             continue;
         }
-        // Output lands among the sources, or in a root another target shares —
-        // only touch the exact files. This covers the single-version (`latest`)
-        // case; a multi-version tree lives under a dedicated `out` dir and is
-        // removed by the branch above.
+        // Another target shares the root: only touch the exact files. This
+        // covers the single-version (`latest`) case.
         let Some((_, ext)) = registry.find(&t.language, &t.lang_version) else {
             ui::warn(format!(
                 "left the generated {0} files where they are: which ones they are takes its \

@@ -32,6 +32,7 @@ mod list;
 mod new;
 #[cfg(feature = "gen-wasm")]
 mod offer;
+mod output;
 mod pin;
 mod release;
 mod remove;

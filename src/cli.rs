@@ -353,6 +353,10 @@ them (where it lands, in what mode); a language with no block takes the \
 Defaults: out `generated`, layout `{{language}}/{{namespace}}.{{ext}}`, mode \
 `code` (`lib` emits a buildable package instead; `dylib` is not built yet).
 
+The output root is for generated code only. It can't be the project's own \
+directory or one above it, a package's `src/` or `.comline/`, or a directory in \
+either.
+
 Each target's files are drawn as a tree. `--list` prints them one per line instead, with the schema each came from. `--dry-run` writes nothing, and reports the same way.
 
 Examples:
@@ -1417,9 +1421,9 @@ Examples:
 pub enum GenerationCommand {
     /// Remove generated code
     #[command(long_about = "\
-Remove the files `comline generation` writes — the whole output root when it is a \
-dedicated directory (e.g. `generated/`), otherwise the individual generated \
-files. `--target` limits it to one language's output. Does not touch \
+Remove the files `comline generation` writes: the whole output root (e.g. \
+`generated/`), with anything else that's in it. `--target` limits it to one \
+language's output, and to its own files in a root it shares. Does not touch \
 `.comline/`; `comline store reset` starts a new version history.
 
 Examples:
