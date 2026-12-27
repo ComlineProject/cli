@@ -10,12 +10,13 @@ use std::rc::Rc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use comline_trace::live::{directory, Live};
+use comline_trace::live::Live;
 use console::Term;
 use miette::{IntoDiagnostic, Result};
 
 use super::find::{
-    catch_interrupts, interrupted, list, open, package, process, running, LOOK_EVERY, READ_EVERY,
+    catch_interrupts, directory, interrupted, list, open, package, process, running, LOOK_EVERY,
+    READ_EVERY,
 };
 use crate::error::CliError;
 use crate::trace::names::Names;
@@ -28,8 +29,13 @@ const DRAW_EVERY: Duration = Duration::from_millis(200);
 /// How many calls to keep for the terminal: more than it has lines.
 const KEPT: usize = 300;
 
-pub fn run(work_dir: &Path, config: Option<&Path>, id: Option<u32>) -> Result<()> {
-    let directory = directory().ok_or(CliError::NoRuntimeDirectory)?;
+pub fn run(
+    work_dir: &Path,
+    config: Option<&Path>,
+    id: Option<u32>,
+    traces: Option<PathBuf>,
+) -> Result<()> {
+    let directory = directory(traces)?;
     let package = package(work_dir, config)?;
     catch_interrupts();
 

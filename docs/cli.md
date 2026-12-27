@@ -1238,7 +1238,7 @@ comline conformance --impl comline-reference --corpus ../specification --wire co
 ### `comline trace watch`
 
 ```
-comline trace watch [<process>]
+comline trace watch [<process>] [--directory <dir>]
 ```
 
 Show what a process does on its Comline connections while it runs: each call as it
@@ -1249,13 +1249,20 @@ The process has to record. In Rust, that's a `LiveTrace` from the runtime's
 `comline-runtime-extra-std`, whose `recording()` is a connection's observer:
 
 ```rust
-let trace = LiveTrace::open()?;
+let trace = LiveTrace::from_env()?;
 // For each connection, on its builder:
-builder.observer(trace.recording())
+builder.observer(trace.as_ref().map(LiveTrace::recording))
 ```
+
+That one records when the program is started with `COMLINE_TRACE=1`, and costs next
+to nothing otherwise. `LiveTrace::open` always records.
 
 It only writes to memory that it shares, under `$XDG_RUNTIME_DIR/comline/trace/`.
 Everything else happens in `comline`, so watching doesn't slow it down.
+
+A program goes by its executable's file name. Where that says little, as `server`
+does, it can give itself another (`LiveTrace::builder().program("shop")`), and
+`COMLINE_TRACE_NAME` comes before both.
 
 ```
 shop-server · process 4242 · running · 3 connections
@@ -1283,7 +1290,11 @@ Which process:
   rebuild. Ctrl-C stops it.
 - With an id, that process, until it ends. A process that was killed leaves its
   trace, and its id shows the last of what it recorded. Newer processes remove all
-  but the three newest of those.
+  but the three newest of those of each program.
+- `--directory <dir>`: a process that records there, and not in the usual place. A
+  system service has no runtime directory, so it's given one: with
+  `COMLINE_TRACE=/run/shop`, `--directory /run/shop` finds it. Only the user a service
+  runs as can read what it records.
 
 **Names** come from the package here, `--path`'s or `--config`'s: from its working
 tree, or the version in its history that the process was built with. A trace has only
@@ -1308,7 +1319,7 @@ lists them), and on other systems.
 ### `comline trace serve`
 
 ```
-comline trace serve [--listen <address>] [--package <dir>]...
+comline trace serve [--listen <address>] [--package <dir>]... [--directory <dir>]
 ```
 
 Offer what programs do on their Comline connections to
@@ -1322,6 +1333,7 @@ only, for now.
 - `--package <dir>`: a package to take names from, for each that the programs were
   built with. Without any, the package here. As in `watch`, only schemas with the
   digest in the trace are used; otherwise the labels are numbers.
+- `--directory <dir>`: follow the processes that record there, as in `watch`.
 
 ```yaml
 # prometheus.yml
