@@ -74,9 +74,9 @@ pub fn open(directory: &Path, wanted: u32) -> Result<Vec<Vec<Live>>> {
             }
         }
     }
-    let (running, left): (Vec<_>, Vec<_>) = found.into_iter().partition(Live::is_running);
-    if !running.is_empty() {
-        return Ok(vec![in_order(running)]);
+    let (its, left): (Vec<_>, Vec<_>) = found.into_iter().partition(Live::is_running);
+    if !its.is_empty() {
+        return Ok(vec![in_order(its)]);
     }
     if !left.is_empty() {
         return Ok(in_order(left).into_iter().map(|live| vec![live]).collect());
