@@ -1,5 +1,5 @@
 //! `comline trace watch` and `serve`, following this process: the tests record what
-//! a connection would.
+//! a connection would. What `run` starts is this executable again, as [`a_program`].
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -54,6 +54,25 @@ impl Runtime {
         command
     }
 
+    /// `comline <global> trace run` in `project`, for a program that `does` that.
+    fn run(&self, project: &Path, global: &[&str], does: &str) -> Command {
+        let this = std::env::current_exe().unwrap();
+        let mut command = self.command(project, global);
+        command
+            .args(["trace", "run", "--"])
+            .arg(this)
+            .args(["--exact", "trace::a_program", "--ignored", "--nocapture"])
+            .env("COMLINE_TEST_PROGRAM", does)
+            .env("COMLINE_TRACE_NAME", "shop");
+        command
+    }
+
+    /// What runs left behind.
+    fn left(&self) -> Vec<PathBuf> {
+        let entries = fs::read_dir(self.traces()).unwrap();
+        entries.map(|entry| entry.unwrap().path()).collect()
+    }
+
     fn watch(&self, project: &Path) -> Watching {
         let id = std::process::id().to_string();
         let command = self.command(project, &["--plain", "trace", "watch", &id]);
@@ -71,7 +90,7 @@ struct Watching {
 impl Watching {
     fn start(mut command: Command) -> Self {
         let mut child = command
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -88,6 +107,15 @@ impl Watching {
 
     fn said(&self, parts: &[&str]) -> String {
         next(&self.err, parts)
+    }
+
+    /// Let the program of a run go on.
+    fn go(&mut self) {
+        self.child.stdin.as_mut().unwrap().write_all(b"\n").unwrap();
+    }
+
+    fn code(&mut self) -> Option<i32> {
+        self.child.wait().unwrap().code()
     }
 
     /// The rest of stdout, once it ended by itself.
@@ -626,4 +654,195 @@ fn the_dashboard_shows_what_is_offered() {
         }
     }
     assert!(asked >= 12, "{asked}");
+}
+
+/// Not a test, but what those of `run` start.
+#[test]
+#[ignore = "a program that other tests run"]
+fn a_program() {
+    let Ok(does) = std::env::var("COMLINE_TEST_PROGRAM") else {
+        return;
+    };
+    let trace = || LiveTrace::from_env().unwrap().expect("it's asked for");
+    let call = |trace: &LiveTrace, request| {
+        let mut recording = trace.recording();
+        open(&mut recording, 1);
+        send(&mut recording, 2, 5, request);
+        reply(&mut recording, request, OutcomeKind::Ok);
+        recording
+    };
+    let wait = || {
+        std::io::stdin().read_line(&mut String::new()).unwrap();
+    };
+
+    match does.as_str() {
+        "calls" => {
+            let trace = trace();
+            let recording = call(&trace, 1);
+            println!("\nprinted");
+            eprintln!("\ncomplained");
+            wait();
+            drop((recording, trace));
+            std::process::exit(7);
+        }
+        "serves" => {
+            let trace = trace();
+            let _recording = call(&trace, 1);
+            println!("\nready");
+            loop {
+                thread::sleep(Duration::from_secs(1));
+            }
+        }
+        "crashes" => {
+            let trace = trace();
+            let _recording = call(&trace, 1);
+            std::process::abort();
+        }
+        "records twice" => {
+            let (one, two) = (trace(), trace());
+            wait();
+            let recordings = (call(&one, 1), call(&two, 2));
+            wait();
+            drop((recordings.0, one));
+            wait();
+        }
+        _ => {}
+    }
+}
+
+/// The command keeps its own output and exit code, and nothing of it is left.
+#[test]
+fn a_command_is_followed_from_its_first_call() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let mut running = Watching::start(runtime.run(temp.path(), &["--plain"], "calls"));
+    running.line(&["printed"]);
+    running.said(&["protocol 2 function 5", "request 1 ", " ok"]);
+    running.go();
+    running.said(&["shop - process ", " - ended - 0 connections"]);
+    running.said(&["protocol 2 function 5", "sent"]);
+    assert_eq!(running.code(), Some(7));
+    let more: Vec<String> = running.out.iter().collect();
+    assert!(!more.iter().any(|line| line.contains("function 5")));
+    assert_eq!(runtime.left(), [] as [PathBuf; 0]);
+}
+
+/// As with `cargo run`, or a script.
+#[test]
+fn what_the_command_starts_is_followed() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let this = std::env::current_exe().unwrap();
+    let mut command = runtime.command(temp.path(), &["--plain", "trace", "run", "sh", "-c"]);
+    let script = "\"$0\" --exact trace::a_program --ignored --nocapture; exit 3";
+    command.arg(script).arg(this);
+    command.env("COMLINE_TEST_PROGRAM", "calls");
+    let mut running = Watching::start(command);
+    running.said(&["request 1 ", " ok"]);
+    running.go();
+    running.said(&[" - ended - "]);
+    assert_eq!(running.code(), Some(3));
+}
+
+/// Below what the command prints, until Ctrl-C ends both.
+#[test]
+fn a_commands_calls_are_drawn_below_its_output() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let mut session = on_terminal(runtime.run(temp.path(), &[], "serves"));
+    session.expect("\x1b[?25l").unwrap();
+    session.expect("ready").unwrap();
+    session.expect("1 connection").unwrap();
+    session.expect("request 1").unwrap();
+
+    session.send(ControlCode::EndOfText).unwrap();
+    session.expect("ended").unwrap();
+    session.expect("\x1b[?25h").unwrap();
+    let (rest, code) = finish(session);
+    assert_eq!(code, 128 + libc::SIGINT, "{rest}");
+    assert!(!rest.contains("was killed"), "{rest}");
+    assert_eq!(runtime.left(), [] as [PathBuf; 0]);
+}
+
+/// What only `comline` is sent, unlike Ctrl-C on a terminal.
+#[test]
+fn a_command_is_stopped_with_its_run() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let mut running = Watching::start(runtime.run(temp.path(), &["--plain"], "serves"));
+    running.said(&["request 1 "]);
+    // SAFETY: it's this test's own, and still there.
+    unsafe { libc::kill(running.child.id() as libc::pid_t, libc::SIGTERM) };
+    running.said(&[" - ended - "]);
+    assert_eq!(running.code(), Some(128 + libc::SIGTERM));
+    assert_eq!(runtime.left(), [] as [PathBuf; 0]);
+}
+
+/// The newest three, so that a program that keeps crashing doesn't fill the memory.
+#[test]
+fn the_traces_of_commands_that_crash_are_kept() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let mut show = String::new();
+    for _ in 0..4 {
+        let mut command = runtime.run(temp.path(), &["--plain"], "crashes");
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(128 + libc::SIGABRT));
+        let err = String::from_utf8(output.stderr).unwrap();
+        assert!(err.contains("request 1 "), "{err}");
+        assert!(err.contains("was killed (signal: 6 (SIGABRT)"), "{err}");
+        let told = err.lines().find(|line| line.contains("without closing"));
+        let told = told.unwrap_or_else(|| panic!("{err}"));
+        assert!(told.starts_with("shop (process "), "{told}");
+        show = told.split('`').nth(1).unwrap().to_string();
+    }
+    assert_eq!(runtime.left().len(), 3);
+
+    let mut args = vec!["--plain"];
+    args.extend(show.split(' ').skip(1));
+    let output = runtime.command(temp.path(), &args).output().unwrap();
+    assert!(output.status.success(), "{show}");
+    let out = String::from_utf8(output.stdout).unwrap();
+    assert!(out.contains("request 1 "), "{out}");
+}
+
+#[test]
+fn one_process_of_a_run_is_shown_at_a_time() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let command = runtime.run(temp.path(), &["--plain"], "records twice");
+    let mut running = Watching::start(command);
+    running.said(&["shop (process ", "records too: `comline trace watch "]);
+    running.go();
+    running.said(&["request 1 "]);
+    running.go();
+    running.said(&[" - ended - "]);
+    running.said(&["following shop (process "]);
+    running.said(&["request 2 "]);
+    running.go();
+    running.said(&[" - ended - "]);
+    assert_eq!(running.code(), Some(0));
+}
+
+#[test]
+fn a_command_that_records_nothing_is_told_how() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let mut command = runtime.run(temp.path(), &["--plain"], "nothing");
+    let output = command.output().unwrap();
+    assert!(output.status.success());
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert!(err.contains("nothing recorded its connections"), "{err}");
+    assert!(err.contains("LiveTrace::from_env"), "{err}");
+}
+
+#[test]
+fn a_command_that_isnt_there_is_told_of() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let args = [
+        "--plain",
+        "trace",
+        "run",
+        "--",
+        "./no-such-server",
+        "--port",
+    ];
+    let output = runtime.command(temp.path(), &args).output().unwrap();
+    assert_eq!(output.status.code(), Some(127));
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert!(err.contains("failed to start `./no-such-server`"), "{err}");
+    assert_eq!(runtime.left(), [] as [PathBuf; 0]);
 }
