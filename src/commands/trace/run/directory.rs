@@ -51,8 +51,8 @@ impl Directory {
     /// A new one in `parent`, which is made if it isn't there.
     pub fn create(parent: &Path) -> io::Result<Self> {
         let mut private = DirBuilder::new();
-        private.mode(0o700);
-        private.clone().recursive(true).create(parent)?;
+        private.mode(0o700).recursive(true).create(parent)?;
+        private.recursive(false);
         // Programs are only told of absolute ones.
         let parent = fs::canonicalize(parent)?;
 
