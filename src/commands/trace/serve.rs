@@ -15,12 +15,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, sleep};
 use std::time::{Duration, Instant};
 
-use comline_trace::live::{directory, Live};
+use comline_trace::live::Live;
 use miette::{IntoDiagnostic, Result, WrapErr};
 
-use super::find::{catch_interrupts, interrupted, package, paths, process, LOOK_EVERY, READ_EVERY};
+use super::find::{
+    catch_interrupts, directory, interrupted, package, paths, process, LOOK_EVERY, READ_EVERY,
+};
 use crate::commands::locate;
-use crate::error::CliError;
 use crate::trace::metrics::{Metrics, Seen, CONTENT_TYPE};
 use crate::trace::names::Names;
 use crate::trace::watch::{open_connections, Watch};
@@ -38,8 +39,9 @@ pub fn run(
     config: Option<&Path>,
     listen: SocketAddr,
     packages: Vec<PathBuf>,
+    traces: Option<PathBuf>,
 ) -> Result<()> {
-    let directory = directory().ok_or(CliError::NoRuntimeDirectory)?;
+    let directory = directory(traces)?;
     let packages = match packages.is_empty() {
         true => package(work_dir, config)?.into_iter().collect(),
         false => packages

@@ -68,7 +68,7 @@ impl Line {
 pub struct Process {
     pub id: u32,
 
-    /// Its program's. `None` when it's gone.
+    /// Its program's. `None` when the trace doesn't say and the process is gone.
     pub name: Option<String>,
 }
 

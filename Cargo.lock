@@ -403,7 +403,7 @@ dependencies = [
 [[package]]
 name = "comline-catalog"
 version = "0.11.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=4a742893c3ab86c38d9a464d989941197d5d651e#4a742893c3ab86c38d9a464d989941197d5d651e"
+source = "git+https://github.com/ComlineProject/runtime?rev=14778fec2b82c2af17c8ec976798ac33b48316dd#14778fec2b82c2af17c8ec976798ac33b48316dd"
 
 [[package]]
 name = "comline-catalog"
@@ -527,7 +527,7 @@ dependencies = [
 [[package]]
 name = "comline-runtime"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=4a742893c3ab86c38d9a464d989941197d5d651e#4a742893c3ab86c38d9a464d989941197d5d651e"
+source = "git+https://github.com/ComlineProject/runtime?rev=14778fec2b82c2af17c8ec976798ac33b48316dd#14778fec2b82c2af17c8ec976798ac33b48316dd"
 dependencies = [
  "bytemuck",
  "portable-atomic",
@@ -540,9 +540,9 @@ dependencies = [
 [[package]]
 name = "comline-runtime-conformance"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=4a742893c3ab86c38d9a464d989941197d5d651e#4a742893c3ab86c38d9a464d989941197d5d651e"
+source = "git+https://github.com/ComlineProject/runtime?rev=14778fec2b82c2af17c8ec976798ac33b48316dd#14778fec2b82c2af17c8ec976798ac33b48316dd"
 dependencies = [
- "comline-catalog 0.11.0 (git+https://github.com/ComlineProject/runtime?rev=4a742893c3ab86c38d9a464d989941197d5d651e)",
+ "comline-catalog 0.11.0 (git+https://github.com/ComlineProject/runtime?rev=14778fec2b82c2af17c8ec976798ac33b48316dd)",
  "comline-runtime",
  "serde",
  "serde_json",
@@ -551,7 +551,7 @@ dependencies = [
 [[package]]
 name = "comline-runtime-extra-std"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=4a742893c3ab86c38d9a464d989941197d5d651e#4a742893c3ab86c38d9a464d989941197d5d651e"
+source = "git+https://github.com/ComlineProject/runtime?rev=14778fec2b82c2af17c8ec976798ac33b48316dd#14778fec2b82c2af17c8ec976798ac33b48316dd"
 dependencies = [
  "comline-runtime",
  "rustix",
@@ -560,7 +560,7 @@ dependencies = [
 [[package]]
 name = "comline-trace"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=4a742893c3ab86c38d9a464d989941197d5d651e#4a742893c3ab86c38d9a464d989941197d5d651e"
+source = "git+https://github.com/ComlineProject/runtime?rev=14778fec2b82c2af17c8ec976798ac33b48316dd#14778fec2b82c2af17c8ec976798ac33b48316dd"
 dependencies = [
  "comline-runtime",
  "rustix",

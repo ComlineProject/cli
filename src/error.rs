@@ -181,7 +181,8 @@ pub enum CliError {
     /// `comline trace watch` where processes have nowhere to put a trace.
     #[error("this user has no runtime directory, where processes share their traces")]
     #[diagnostic(help(
-        "`XDG_RUNTIME_DIR` names it. A login session sets it; `su` and some containers don't"
+        "`XDG_RUNTIME_DIR` names it. A login session sets it; `su` and some containers \
+         don't. `--directory` follows processes that record somewhere else"
     ))]
     #[cfg_attr(
         not(all(target_os = "linux", target_pointer_width = "64")),

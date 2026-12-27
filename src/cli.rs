@@ -574,7 +574,11 @@ The process only writes to memory it shares. Finding names, adding up and \
 showing are done here, and never slow it down.
 
 It has to record: a Rust program opens a `LiveTrace` (`comline-runtime-extra-std`) \
-and gives each connection's builder a `recording()` as its observer.
+and gives each connection's builder a `recording()` as its observer. One that opens \
+it with `LiveTrace::from_env` records when it's started with `COMLINE_TRACE=1`.
+
+A program goes by its executable's file name, or by what it or `COMLINE_TRACE_NAME` \
+says.
 
 Examples:
   comline trace watch
@@ -1041,6 +1045,10 @@ Examples:
         /// The process to follow, by its id
         #[arg(value_name = "PROCESS")]
         process: Option<u32>,
+
+        /// Look for processes that record in this directory, not in the usual one
+        #[arg(long, value_name = "DIR")]
+        directory: Option<PathBuf>,
     },
 
     /// Offer what every recording process does to Prometheus, at `/metrics`
@@ -1061,6 +1069,7 @@ Examples:
   comline trace serve
   comline trace serve --package ../orders --package ../billing
   comline trace serve --listen 0.0.0.0:10070
+  comline trace serve --directory /run/shop
   comline trace dashboard > comline.json")]
     Serve {
         /// Where to listen; port 0 picks a free one
@@ -1070,6 +1079,10 @@ Examples:
         /// Take names from the package in this directory (repeatable)
         #[arg(long = "package", value_name = "DIR")]
         packages: Vec<PathBuf>,
+
+        /// Look for processes that record in this directory, not in the usual one
+        #[arg(long, value_name = "DIR")]
+        directory: Option<PathBuf>,
     },
 
     /// Print a Grafana dashboard for what `trace serve` offers

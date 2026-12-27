@@ -24,10 +24,16 @@ pub fn run(work_dir: &Path, config: Option<&Path>, command: TraceCommand) -> Res
     use std::io::Write as _;
     match command {
         #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-        TraceCommand::Watch { process } => watch::run(work_dir, config, process),
+        TraceCommand::Watch { process, directory } => {
+            watch::run(work_dir, config, process, directory)
+        }
 
         #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-        TraceCommand::Serve { listen, packages } => serve::run(work_dir, config, listen, packages),
+        TraceCommand::Serve {
+            listen,
+            packages,
+            directory,
+        } => serve::run(work_dir, config, listen, packages, directory),
 
         #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
         TraceCommand::Watch { .. } | TraceCommand::Serve { .. } => {

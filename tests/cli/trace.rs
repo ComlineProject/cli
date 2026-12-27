@@ -541,6 +541,59 @@ fn what_processes_do_is_offered_to_prometheus() {
     assert!(ask(&address, "POST /metrics").starts_with("HTTP/1.1 405 "));
 }
 
+/// Two of one executable are two programs, when they say so.
+#[test]
+fn programs_go_by_the_names_they_give_themselves() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let named = |name: &str| {
+        let builder = LiveTrace::builder().directory(runtime.traces());
+        builder.program(name).open().unwrap()
+    };
+    let (_shop, _stock) = (named("shop"), named("stock \"2\"\x1b[2J"));
+    let (serving, address) = serving(&runtime, temp.path(), &[]);
+    serving.said(&["following stock \"2\"?[2J (process "]);
+    let processes = [
+        "comline_processes{program=\"shop\"} 1".to_string(),
+        "comline_processes{program=\"stock \\\"2\\\"?[2J\"} 1".to_string(),
+    ];
+    metrics(&address, &processes);
+}
+
+/// As a trace is that was made before they had names.
+#[test]
+fn a_program_without_a_name_goes_by_its_executable() {
+    use std::os::unix::fs::FileExt;
+
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let trace = LiveTrace::builder().directory(runtime.traces());
+    let trace = trace.program("shop").open().unwrap();
+    // The length of its name.
+    let file = fs::File::options().write(true).open(trace.path()).unwrap();
+    file.write_all_at(&[0; 2], 68).unwrap();
+
+    let program = std::env::current_exe().unwrap();
+    let program = program.file_name().unwrap().to_str().unwrap();
+    let watching = runtime.watch(temp.path());
+    watching.said(&[&format!("following {program} (process ")]);
+}
+
+/// A system service has no runtime directory, and neither may who follows it.
+#[test]
+fn processes_can_record_in_another_directory() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let elsewhere = runtime.0.path().join("shop");
+    let directory = elsewhere.to_str().unwrap();
+    let trace = LiveTrace::builder().directory(&elsewhere);
+    let _trace = trace.program("shop").open().unwrap();
+
+    for command in [&["watch"][..], &["serve", "--listen", "127.0.0.1:0"]] {
+        let args = [&["--plain", "trace"], command, &["--directory", directory]].concat();
+        let mut command = runtime.command(temp.path(), &args);
+        command.env_remove("XDG_RUNTIME_DIR");
+        Watching::start(command).said(&["following shop (process "]);
+    }
+}
+
 /// The dashboard asks only for what's there.
 #[test]
 fn the_dashboard_shows_what_is_offered() {
