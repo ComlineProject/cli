@@ -140,7 +140,6 @@ struct Chat {
 }
 
 impl Chat {
-    #[cfg(feature = "gen-wasm")]
     fn new(temp: &Path) -> Self {
         let project = copy_fixture("chat_project", temp);
         for args in [["package", "build"], ["generation", "--plain"]] {
@@ -174,7 +173,6 @@ impl Chat {
 }
 
 /// The digest in the generated code under `directory`.
-#[cfg(feature = "gen-wasm")]
 fn digest(directory: &Path) -> Option<u64> {
     let paths = fs::read_dir(directory).unwrap().map(|e| e.unwrap().path());
     paths.into_iter().find_map(|path| {
@@ -218,7 +216,6 @@ fn reply(recording: &mut impl Observer, request_id: u64, outcome: OutcomeKind) {
     recording.observe(CONNECTION, &replied);
 }
 
-#[cfg(feature = "gen-wasm")]
 #[test]
 fn calls_are_shown_by_name_as_they_happen() {
     let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
@@ -287,7 +284,6 @@ fn calls_are_shown_by_name_as_they_happen() {
 }
 
 /// A process keeps the names it was built with, whatever the package does since.
-#[cfg(feature = "gen-wasm")]
 #[test]
 fn names_come_from_the_history() {
     let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());

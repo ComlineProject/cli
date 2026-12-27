@@ -554,3 +554,138 @@ fn recovered(recovery: Recovery, name: &str) -> String {
         _ => "it couldn't be answered".into(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicU64;
+    use std::sync::Arc;
+
+    use comline_runtime::observe::{Observation, Observer};
+    use comline_runtime::trace::{Clock, Header, Layout, Recorder, Recorders, Region as Written};
+
+    use super::*;
+
+    const HEADER: Header<'static> = Header {
+        region: true,
+        payloads: false,
+        process: 1,
+        clock: Clock::None,
+        clock_id: [0; 16],
+        ticks_per_second: 0,
+        started: 0,
+        started_unix: 0,
+        runtime: "test",
+        runtime_version: "0",
+    };
+
+    const LAYOUT: Layout = Layout {
+        sections: 1,
+        slots: 4,
+        slot_size: 256,
+        ring_size: 1 << 12,
+    };
+
+    /// What was seen after each of two times that a connection recorded, and the totals.
+    fn seen(
+        mut first: impl FnMut(&mut dyn FnMut(Observation<'_>)),
+        mut then: impl FnMut(&mut dyn FnMut(Observation<'_>)),
+    ) -> (Vec<Event>, Vec<Event>, Vec<Row>) {
+        let words = LAYOUT.words(&HEADER).unwrap();
+        let memory: Arc<[AtomicU64]> = (0..words).map(|_| AtomicU64::new(0)).collect();
+        let written = Written::new(memory.clone(), &HEADER, LAYOUT).unwrap();
+        let recorders = Recorders::new(&written, |section| Recorder::new(section, || 0)).unwrap();
+        let mut recording = recorders.recording();
+        let mut observe =
+            |observation: Observation<'_>| recording.observe(ConnectionId(1), &observation);
+
+        let region = Region::new(&memory[..]).unwrap();
+        let mut watch = Watch::new(&region, Names::default());
+        first(&mut observe);
+        let one = watch.read(&region);
+        then(&mut observe);
+        let two = watch.read(&region);
+        (one, two, watch.rows(false))
+    }
+
+    fn sent(request_id: u64) -> Observation<'static> {
+        Observation::CallSent {
+            request_id,
+            protocol: Some(0),
+            call: 1,
+            one_way: false,
+            len: 21,
+        }
+    }
+
+    fn replied(request_id: u64) -> Observation<'static> {
+        Observation::ReplyReceived {
+            request_id,
+            outcome: OutcomeKind::Ok,
+        }
+    }
+
+    #[test]
+    fn what_was_missed_is_told_and_its_calls_are_forgotten() {
+        let (one, two, rows) = seen(
+            |observe| observe(sent(0)),
+            |observe| {
+                for request_id in 1..1000 {
+                    observe(sent(request_id));
+                    observe(replied(request_id));
+                }
+                // Its start was read, but anything may have happened to it since.
+                observe(replied(0));
+            },
+        );
+        assert_eq!(one, []);
+
+        assert!(
+            matches!(two[0].kind, EventKind::Missed { bytes } if bytes > 0),
+            "{:?}",
+            two[0]
+        );
+        let calls: Vec<_> = two[1..]
+            .iter()
+            .map(|event| match &event.kind {
+                EventKind::Call(call) => call.request.unwrap(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(calls.last(), Some(&999));
+        assert!(calls.len() > 10 && calls.len() < 100, "{calls:?}");
+        assert!(calls.windows(2).all(|two| two[0] + 1 == two[1]));
+        assert_eq!(rows.len(), 1);
+    }
+
+    #[test]
+    fn calls_there_are_none_of_share_a_row() {
+        let (one, _, rows) = seen(
+            |observe| {
+                for request_id in 0..20 {
+                    observe(Observation::RequestReceived {
+                        request_id,
+                        protocol: Some(9),
+                        call: Some(request_id as u16),
+                    });
+                    observe(Observation::Recovered {
+                        request_id,
+                        recovery: Recovery::UnknownCall,
+                    });
+                    observe(Observation::Handled {
+                        request_id,
+                        outcome: OutcomeKind::Fault,
+                    });
+                }
+            },
+            |_| {},
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!((&*rows[0].name, rows[0].failed), (NO_SUCH_CALL, 20));
+        let EventKind::Call(call) = &one[3].kind else {
+            panic!("{:?}", one[3]);
+        };
+        let why = "there's no protocol 9 function 3 here";
+        assert_eq!(call.outcome, Outcome::Failed(why.into()));
+        assert_eq!(call.took, None, "the trace has no clock");
+    }
+}

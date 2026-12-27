@@ -297,3 +297,34 @@ fn any_target(package: &Path) -> Result<ResolvedTarget> {
     .and_then(|targets| targets.into_iter().next())
     .ok_or_else(|| miette::miette!("no target to number the calls for"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn protocol(number: Option<u16>, name: &str, functions: &[&str]) -> Protocol {
+        let functions = functions.iter().map(|name| name.to_string());
+        Protocol {
+            number,
+            name: name.into(),
+            functions: (0..).zip(functions).collect(),
+            errors: Rc::default(),
+        }
+    }
+
+    /// A call that doesn't say its protocol has a name only if one could have made it.
+    #[test]
+    fn a_call_is_named_only_when_its_clear_which_it_is() {
+        let schemas = Schemas {
+            protocols: vec![
+                protocol(Some(0), "Orders", &["place"]),
+                protocol(None, "Link", &["send"]),
+                protocol(None, "Legacy", &["ping", "reset"]),
+            ],
+        };
+        assert_eq!(schemas.call(Some(0), 0).as_deref(), Some("Orders.place"));
+        assert_eq!(schemas.call(Some(0), 1), None);
+        assert_eq!(schemas.call(None, 0), None, "`send` or `ping`");
+        assert_eq!(schemas.call(None, 1).as_deref(), Some("Legacy.reset"));
+    }
+}

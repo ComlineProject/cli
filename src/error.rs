@@ -163,11 +163,19 @@ pub enum CliError {
     /// `comline trace watch <process>` for one that has no trace.
     #[error("process {process} has no trace to follow")]
     #[diagnostic(help("{others}"))]
+    #[cfg_attr(
+        not(all(target_os = "linux", target_pointer_width = "64")),
+        allow(dead_code)
+    )]
     NoTrace { process: u32, others: String },
 
     /// `comline trace watch` when it could follow several.
     #[error("several processes can be followed: say which, by its id")]
     #[diagnostic(help("{processes}"))]
+    #[cfg_attr(
+        not(all(target_os = "linux", target_pointer_width = "64")),
+        allow(dead_code)
+    )]
     SeveralTraces { processes: String },
 
     /// `comline trace watch` where processes have nowhere to put a trace.
@@ -175,10 +183,18 @@ pub enum CliError {
     #[diagnostic(help(
         "`XDG_RUNTIME_DIR` names it. A login session sets it; `su` and some containers don't"
     ))]
+    #[cfg_attr(
+        not(all(target_os = "linux", target_pointer_width = "64")),
+        allow(dead_code)
+    )]
     NoRuntimeDirectory,
 
     /// `comline trace watch` on a system it wasn't built for.
     #[error("following a process works on 64-bit Linux only, for now")]
+    #[cfg_attr(
+        all(target_os = "linux", target_pointer_width = "64"),
+        allow(dead_code)
+    )]
     TraceUnsupported,
 
     /// A component that isn't Comline's own or the user's, not trusted yet.
