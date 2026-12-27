@@ -271,13 +271,18 @@ impl Metrics {
         )?;
         for (name, program) in programs() {
             for (labels, counted) in &program.calls {
+                let all: u64 = counted.took.iter().sum();
+                // A one-way call has no reply to wait for: its line would stay empty.
+                if all == 0 {
+                    continue;
+                }
+
                 let labels = format!("program=\"{name}\",{}", labels.shown());
                 let mut so_far = 0;
                 for (upto, count) in BUCKETS.iter().zip(counted.took) {
                     so_far += count;
                     writeln!(out, "{TOOK}_bucket{{{labels},le=\"{upto}\"}} {so_far}")?;
                 }
-                let all: u64 = counted.took.iter().sum();
                 writeln!(out, "{TOOK}_bucket{{{labels},le=\"+Inf\"}} {all}")?;
                 let seconds = counted.all_took.as_secs_f64();
                 writeln!(out, "{TOOK}_sum{{{labels}}} {seconds}")?;
@@ -444,6 +449,16 @@ mod tests {
             assert!(text.lines().any(|found| found == line), "{line}\n{text}");
         }
         assert!(!text.contains("outcome=\"error\""), "there was none");
+    }
+
+    /// Its quantiles would be no number.
+    #[test]
+    fn a_call_that_was_never_timed_has_no_histogram() {
+        let mut metrics = Metrics::default();
+        metrics.add("shop", &[call("tell", None, Outcome::OneWay)]);
+        let text = metrics.text();
+        assert!(text.contains("outcome=\"one_way\"} 1"), "{text}");
+        assert!(!text.contains("comline_call_duration_seconds_"), "{text}");
     }
 
     /// A counter that went back would look like a restart, and count twice.

@@ -1334,7 +1334,7 @@ scrape_configs:
 | Metric | Labels beside `program` | |
 |---|---|---|
 | `comline_calls_total` | `side`, `protocol`, `call`, `outcome` | calls that ended: `ok`, `one_way`, `error` (one the schema declares) or `failed` |
-| `comline_call_duration_seconds` | `side`, `protocol`, `call` | a histogram, from 10 us to 10 s |
+| `comline_call_duration_seconds` | `side`, `protocol`, `call` | a histogram, from 10 us to 10 s; none for one-way calls that were sent |
 | `comline_processes`, `comline_connections` | | those there are now |
 | `comline_calls_started_total`, `comline_replies_received_total`, `comline_calls_unanswered_total`, `comline_requests_received_total`, `comline_requests_recovered_total` | | what the programs counted themselves |
 | `comline_frames_total`, `comline_frame_bytes_total` | `direction` | |
