@@ -108,7 +108,7 @@ libc = "0.2"
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
 comline-trace = { git = "https://github.com/ComlineProject/runtime", rev = "14778fec2b82c2af17c8ec976798ac33b48316dd" }
 comline-runtime = { git = "https://github.com/ComlineProject/runtime", rev = "14778fec2b82c2af17c8ec976798ac33b48316dd", default-features = false, features = ["alloc"] }
-console = { version = "0.15", default-features = false }
+console = { version = "0.15", default-features = false, features = ["ansi-parsing"] }
 
 [build-dependencies]
 clap = { version = "4.5.4", features = ["derive"] }

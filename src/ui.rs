@@ -37,7 +37,8 @@ pub fn set_plain(plain: bool) {
     PLAIN.store(plain, Ordering::Relaxed);
 }
 
-fn quiet() -> bool {
+/// Whether `--quiet` was given.
+pub fn quiet() -> bool {
     QUIET.load(Ordering::Relaxed)
 }
 

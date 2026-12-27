@@ -581,6 +581,7 @@ A program goes by its executable's file name, or by what it or `COMLINE_TRACE_NA
 says.
 
 Examples:
+  comline trace run -- cargo run
   comline trace watch
   comline trace watch 4242
   comline trace serve
@@ -1019,6 +1020,40 @@ Examples:
 /// `comline trace <subcommand>`.
 #[derive(Debug, clap::Subcommand)]
 pub enum TraceCommand {
+    /// Run a command and show its calls from the first one on
+    #[command(long_about = "\
+Run a command with `COMLINE_TRACE` set, and show what `comline trace watch` shows, \
+from the first call on. Processes that the command starts are followed too, so \
+`cargo run` or a script does. 64-bit Linux only, for now.
+
+A program records if it opens its trace with `LiveTrace::from_env` \
+(`comline-runtime-extra-std`). When several do at the same time, the first is \
+shown, and the others are named.
+
+The calls are drawn on stderr, below what the command prints. For that, its output \
+goes through a pipe, so many programs drop their colors. With `--plain`, or when \
+stderr isn't a terminal, the command keeps this one's output, and each call is a \
+line on stderr. Nothing of it goes to stdout.
+
+It ends when the command does, with the same exit code. Ctrl-C reaches the command. \
+If the command fails, what a killed process recorded is kept, and how to show it is \
+printed.
+
+Examples:
+  comline trace run -- cargo run
+  comline trace run -- ./server --port 8080
+  comline --plain trace run -- ./client 2> calls.log
+  COMLINE_TRACE_NAME=shop comline trace run -- ./server")]
+    Run {
+        /// Record below this directory, not the usual one
+        #[arg(long, value_name = "DIR")]
+        directory: Option<PathBuf>,
+
+        /// The command, with its arguments
+        #[arg(value_name = "COMMAND", required = true, trailing_var_arg = true)]
+        command: Vec<std::ffi::OsString>,
+    },
+
     /// Show a process's calls as they happen, how often and how long they take
     #[command(long_about = "\
 Show a process's calls as they happen, with their rates, latencies and failures. \

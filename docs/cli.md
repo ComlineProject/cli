@@ -28,6 +28,7 @@ This is the long-form reference. For a two-minute tour see the
   - [`doc`](#comline-doc)
   - [`inspect`](#comline-inspect)
   - [`conformance`](#comline-conformance)
+  - [`trace run`](#comline-trace-run)
   - [`trace watch`](#comline-trace-watch)
   - [`trace serve`](#comline-trace-serve)
   - [`trace dashboard`](#comline-trace-dashboard)
@@ -1235,6 +1236,49 @@ comline conformance --impl ./target/release/acme-lines-conformance
 comline conformance --impl comline-reference --corpus ../specification --wire comline.packed@1
 ```
 
+### `comline trace run`
+
+```
+comline trace run [--directory <dir>] -- <command>...
+```
+
+Run a command, and show what [`trace watch`](#comline-trace-watch) shows of it, from
+the first call on. 64-bit Linux only, for now.
+
+The program has to record, and `LiveTrace::from_env` is what makes it (see
+[`trace watch`](#comline-trace-watch)). `comline` sets `COMLINE_TRACE` to a directory
+of this run's own, so whatever records there was started by the command. That's why
+`cargo run` and scripts work.
+
+- **On a terminal,** the calls are drawn below what the command prints, which scrolls
+  by above them. For that, its output goes through a pipe: the program doesn't see a
+  terminal, and many then drop their colors.
+- **With `--plain`, or when stderr isn't a terminal,** the command keeps this one's
+  output, and each call is a line.
+- **What `comline` prints goes to stderr,** so stdout is the command's alone and can be
+  piped on.
+- **It ends with the command,** and with its exit code. Ctrl-C reaches the command, and
+  so does a signal that's sent to `comline`.
+- **One process is shown at a time:** the first that records, and when it ends, the
+  next. Others that record meanwhile are named, with the command that shows them.
+- **A crash can be looked at afterwards.** If the command fails, and nobody stopped it,
+  the traces of processes that ended without closing theirs stay, and it says how to
+  show them. The newest three runs with such traces are kept.
+
+`--directory <dir>` makes the run's directory in `<dir>` and not in
+`$XDG_RUNTIME_DIR/comline/trace/`. It should be on a filesystem in memory, such as
+`/dev/shm`.
+
+```bash
+comline trace run -- cargo run
+comline --path ../api trace run -- ./server --port 8080
+comline --plain trace run -- ./client 2> calls.log
+```
+
+Exits with the command's code, or 128 and the signal's number when it was killed.
+`127` when there's no such command, `126` when it can't be started, and `2` on other
+systems.
+
 ### `comline trace watch`
 
 ```
@@ -1427,6 +1471,7 @@ Exit codes are stable for scripting and CI:
 | `0` | success |
 | `1` | the command ran but failed — invalid schema, unresolved `diff` argument, a generator or filesystem error |
 | `2` | a precondition was not met — the directory is not a Comline package, nothing has been built yet, `store reset` or `store prune` was not confirmed, a [generator](#comline-component) is needed and not installed, or the store in `.comline/` can't be used as it is (see [`comline store`](#comline-store)). `clap` also exits `2` for usage errors. `comline store migrate --check` uses `2` for "would migrate" and `3` for "would be refused". |
+| other | [`comline trace run`](#comline-trace-run) ends with the code of the command it ran |
 
 ```bash
 if ! comline package check --quiet; then
