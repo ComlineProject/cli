@@ -67,7 +67,10 @@ pub fn run(
         };
         match ended {
             Some(_) => run.take_rest(),
-            None => signals::pass_on(&child),
+            None => {
+                signals::pass_on(&child);
+                run.take_output();
+            }
         }
         run.follow(directory.arrived(wait));
         if let Some(status) = ended {
@@ -299,7 +302,6 @@ impl Run {
         let View::Area(area) = &mut self.view else {
             return;
         };
-        area.take_output();
         let shown = self.shown.as_ref();
         area.draw(|height| {
             let mut lines = vec![Line::default()];
@@ -310,6 +312,13 @@ impl Run {
             }
             lines
         });
+    }
+
+    /// Take what the command printed, before what's told of its processes.
+    fn take_output(&mut self) {
+        if let View::Area(area) = &mut self.view {
+            area.take_output();
+        }
     }
 
     /// The command ended: take all that it printed.

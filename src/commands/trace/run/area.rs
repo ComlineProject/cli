@@ -107,11 +107,11 @@ impl Area {
     fn redraw(&mut self, lines: &[Line], width: usize) {
         // Shown at once, by the terminals that know how: nothing flickers.
         let mut all = b"\x1b[?2026h".to_vec();
-        let height = rows(&self.lines, width);
-        if height > 0 {
-            all.extend(format!("\x1b[{height}A").as_bytes());
+        // Row by row: some terminals keep what's on a screen that's cleared at once.
+        all.extend(b"\r\x1b[2K");
+        for _ in 0..rows(&self.lines, width) {
+            all.extend(b"\x1b[1A\x1b[2K");
         }
-        all.extend(b"\r\x1b[J");
 
         let above = std::mem::take(&mut self.above.lines);
         all.extend(&above);
