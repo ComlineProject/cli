@@ -785,8 +785,15 @@ package_versions = "latest"                               # latest | all | ["0.3
 # optional, one per target you want to pin or override:
 [[generate.target]]
 language = "rust"
-out      = "src/generated"
+out      = "bindings"
 ```
+
+`out` is for generated code only: `generation` overwrites files in it, and
+`generation clean` removes it whole. It can't be a `.comline/` directory or the
+package's `src/`, or any directory inside either, nor the project's own
+directory or one above it. In a consumer's `comline.toml`, `src/generated` is
+fine: there are no schemas in its `src/`. `layout` can't leave `out`, with `..`
+or a leading `/`.
 
 `comline.toml` is committed, consumer-owned, and never frozen. With no
 `comline.toml` (or an all-commented one), the defaults above apply. Layout
@@ -915,8 +922,9 @@ source schema to the file written for it (`--plain` uses `->`).
 comline generation clean [--dry-run] [--target <lang>]
 ```
 
-Remove what `generation` wrote — the whole output root when it is a dedicated
-directory (e.g. `generated/`), otherwise just the individual generated files.
+Remove what `generation` wrote: the whole output root (e.g. `generated/`), with
+anything else that's in it. An `out` that `generation` refuses is refused here
+too.
 Resolved the same way `generation` resolves output (`comline.toml` `[generate]`,
 else `config.idp`'s declared languages).
 
@@ -924,8 +932,9 @@ Does **not** touch `.comline/`. Generated code is regenerable; the version
 history is not — [`comline store reset`](#comline-store) starts a new one.
 
 - `--dry-run` — list what would be removed without deleting anything.
-- `--target <lang>`, `-t` — only remove that language's output; a language no
-  target matches is an error, as it is for `generation --target`.
+- `--target <lang>`, `-t` — only remove that language's output, and only its own
+  files from a root another language writes to; a language no target matches is
+  an error, as it is for `generation --target`.
 
 Needs the package to compile to know what `generation` would have written; if it
 does not, there is nothing to clean.

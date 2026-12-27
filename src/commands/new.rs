@@ -61,7 +61,7 @@ pub(crate) const COMLINE_TOML: &str = "\
 # naming one `config.idp` doesn't declare is an error.
 # [[generate.target]]
 # language = \"rust\"
-# out = \"src/generated\"
+# out = \"bindings\"
 ";
 
 pub fn run(work_dir: &Path, name: &str, git: bool) -> Result<()> {
