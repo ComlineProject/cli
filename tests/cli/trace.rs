@@ -1,13 +1,14 @@
-//! `comline trace watch`, following this process: the tests record what a
-//! connection would.
+//! `comline trace watch` and `serve`, following this process: the tests record what
+//! a connection would.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use comline_runtime::contract::{ConnectionId, OutcomeKind, RuntimeError};
 use comline_runtime::handshake::Facts;
@@ -439,4 +440,137 @@ fn a_terminal_is_drawn_on_and_put_back() {
     let (rest, code) = finish(session);
     assert_eq!(code, 0);
     assert!(rest.contains("protocol 2 function 5"), "{rest}");
+}
+
+/// `comline trace serve` on a free port, and where that is.
+fn serving(runtime: &Runtime, project: &Path, more: &[&str]) -> (Watching, String) {
+    let mut args = vec!["--plain", "trace", "serve", "--listen", "127.0.0.1:0"];
+    args.extend(more);
+    let serving = Watching::start(runtime.command(project, &args));
+    let said = serving.said(&["serving http://"]);
+    let (_, address) = said.split_once("http://").unwrap();
+    let (address, _) = address.split_once("/metrics").unwrap();
+    (serving, address.to_string())
+}
+
+/// Everything that's answered to `request`.
+fn ask(address: &str, request: &str) -> String {
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(60)))
+        .unwrap();
+    write!(stream, "{request} HTTP/1.1\r\nHost: {address}\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    answer
+}
+
+/// The metrics, once they have all of `lines`.
+fn metrics(address: &str, lines: &[String]) -> String {
+    let started = Instant::now();
+    loop {
+        let answer = ask(address, "GET /metrics");
+        assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
+        let (head, text) = answer.split_once("\r\n\r\n").unwrap();
+        assert!(head.contains("text/plain; version=0.0.4"), "{head}");
+        assert!(head.contains(&format!("Content-Length: {}", text.len())));
+        let missing = lines.iter().find(|line| !text.lines().any(|l| l == *line));
+        let Some(missing) = missing else {
+            return text.to_string();
+        };
+        let waited = started.elapsed();
+        assert!(waited < Duration::from_secs(60), "no {missing}\n{text}");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn what_processes_do_is_offered_to_prometheus() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let chat = Chat::new(temp.path());
+    let package = chat.project.to_str().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let (serving, address) = serving(&runtime, elsewhere.path(), &["--package", package]);
+    let program = std::env::current_exe().unwrap();
+    let program = program.file_name().unwrap().to_str().unwrap();
+    let program = format!("program=\"{program}\"");
+
+    // One that starts after it, with a call for each way to end.
+    let trace = runtime.trace();
+    serving.said(&["following "]);
+    let mut recording = trace.recording();
+    open(&mut recording, chat.digest);
+    for (request, outcome) in (0..).zip([
+        OutcomeKind::Ok,
+        OutcomeKind::Ok,
+        OutcomeKind::Err(0),
+        OutcomeKind::Fault,
+    ]) {
+        send(&mut recording, chat.protocol, chat.send, request);
+        reply(&mut recording, request, outcome);
+    }
+    let send = format!("{program},side=\"sent\",protocol=\"Chat\",call=\"send\"");
+    let calls = [
+        format!("comline_calls_total{{{send},outcome=\"ok\"}} 2"),
+        format!("comline_calls_total{{{send},outcome=\"error\"}} 1"),
+        format!("comline_calls_total{{{send},outcome=\"failed\"}} 1"),
+        format!("comline_call_duration_seconds_count{{{send}}} 4"),
+        format!("comline_calls_started_total{{{program}}} 4"),
+    ];
+    let running = [
+        format!("comline_processes{{{program}}} 1"),
+        format!("comline_connections{{{program}}} 1"),
+    ];
+    metrics(&address, &[&calls[..], &running[..]].concat());
+
+    // It counts on once the process ended.
+    drop(recording);
+    drop(trace);
+    serving.said(&[" ended"]);
+    let ended = [
+        format!("comline_processes{{{program}}} 0"),
+        format!("comline_connections{{{program}}} 0"),
+    ];
+    metrics(&address, &[&calls[..], &ended[..]].concat());
+
+    let head = ask(&address, "HEAD /metrics?all");
+    assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+    assert!(head.ends_with("\r\n\r\n"), "{head}");
+    assert!(ask(&address, "GET /").contains("see /metrics"));
+    assert!(ask(&address, "GET /metric").starts_with("HTTP/1.1 404 "));
+    assert!(ask(&address, "POST /metrics").starts_with("HTTP/1.1 405 "));
+}
+
+/// The dashboard asks only for what's there.
+#[test]
+fn the_dashboard_shows_what_is_offered() {
+    let output = comline_cmd().args(["trace", "dashboard"]).output().unwrap();
+    assert!(output.status.success());
+    let dashboard: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(dashboard["title"], "Comline");
+
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let trace = runtime.trace();
+    let mut recording = trace.recording();
+    open(&mut recording, 1);
+    send(&mut recording, 2, 5, 1);
+    reply(&mut recording, 1, OutcomeKind::Ok);
+    let (serving, address) = serving(&runtime, temp.path(), &[]);
+    serving.said(&["following "]);
+    serving.said(&["shown by their numbers", "--package <dir>"]);
+    let offered = metrics(&address, &[]);
+
+    let mut asked = 0;
+    for panel in dashboard["panels"].as_array().unwrap() {
+        for target in panel["targets"].as_array().unwrap() {
+            let query = target["expr"].as_str().unwrap();
+            let words = query.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+            for metric in words.filter(|word| word.starts_with("comline_")) {
+                asked += 1;
+                let sample = format!("\n{metric}{{");
+                assert!(offered.contains(&sample), "{metric}\n{offered}");
+            }
+        }
+    }
+    assert!(asked >= 12, "{asked}");
 }

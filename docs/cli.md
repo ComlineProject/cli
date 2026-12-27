@@ -29,6 +29,8 @@ This is the long-form reference. For a two-minute tour see the
   - [`inspect`](#comline-inspect)
   - [`conformance`](#comline-conformance)
   - [`trace watch`](#comline-trace-watch)
+  - [`trace serve`](#comline-trace-serve)
+  - [`trace dashboard`](#comline-trace-dashboard)
   - [`completions`](#comline-completions)
 - [Global flags](#global-flags)
 - [Output and exit codes](#output-and-exit-codes)
@@ -1302,6 +1304,67 @@ comline --plain trace watch 4242 > calls.log
 
 Exits `2` when the process has no trace, when there are several to choose from (it
 lists them), and on other systems.
+
+### `comline trace serve`
+
+```
+comline trace serve [--listen <address>] [--package <dir>]...
+```
+
+Offer what programs do on their Comline connections to
+[Prometheus](https://prometheus.io), at `/metrics`. One `serve` follows every
+process of this user that [records](#comline-trace-watch), those that start later
+included. The processes themselves open no port and add nothing up. 64-bit Linux
+only, for now.
+
+- `--listen <address>`: where to listen, `127.0.0.1:10070` unless given. Anyone who
+  can reach the address can read the metrics, so it's this machine only by default.
+- `--package <dir>`: a package to take names from, for each that the programs were
+  built with. Without any, the package here. As in `watch`, only schemas with the
+  digest in the trace are used; otherwise the labels are numbers.
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: comline
+    static_configs:
+      - targets: ["127.0.0.1:10070"]
+```
+
+| Metric | Labels beside `program` | |
+|---|---|---|
+| `comline_calls_total` | `side`, `protocol`, `call`, `outcome` | calls that ended: `ok`, `one_way`, `error` (one the schema declares) or `failed` |
+| `comline_call_duration_seconds` | `side`, `protocol`, `call` | a histogram, from 10 us to 10 s |
+| `comline_processes`, `comline_connections` | | those there are now |
+| `comline_calls_started_total`, `comline_replies_received_total`, `comline_calls_unanswered_total`, `comline_requests_received_total`, `comline_requests_recovered_total` | | what the programs counted themselves |
+| `comline_frames_total`, `comline_frame_bytes_total` | `direction` | |
+| `comline_frames_refused_total`, `comline_handshakes_failed_total`, `comline_transport_failures_total` | | connections in trouble |
+| `comline_trace_missed_bytes_total` | | records that were gone before they were read |
+| `comline_trace_skipped_records_total`, `comline_trace_undescribed_connections_total`, `comline_trace_unreadable_sections_total` | | what else the trace didn't hold |
+
+- **`side`** is `sent` for calls the program made, `served` for those it answered.
+- **No label is a process, a connection or a request.** Each would be a new series
+  in Prometheus, and they never stop coming. The processes of one program are added
+  up, and one that ended still counts.
+- **What was missed isn't in the first two.** The counters the programs keep
+  themselves stay exact, so the difference shows.
+- **What calls carry is never shown.**
+
+It runs until Ctrl-C. Exits `1` when it can't listen there, `2` on other systems.
+
+### `comline trace dashboard`
+
+```
+comline trace dashboard
+```
+
+Print a [Grafana](https://grafana.com) dashboard for these metrics, as JSON: calls,
+failures and latencies by function, connections, and what was missed. Import it in
+Grafana and pick the Prometheus that collects them.
+
+```bash
+comline trace dashboard > comline.json
+```
 
 ### `comline completions`
 

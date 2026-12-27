@@ -23,7 +23,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use cli::{
     CacheCommand, Cli, Commands, ComponentCommand, ConfigCommand, DepsCommand, GenerationCommand,
-    PackageCommand, StoreCommand, TraceCommand,
+    PackageCommand, StoreCommand,
 };
 
 fn main() -> ExitCode {
@@ -380,9 +380,7 @@ fn run(cli: Cli) -> Result<()> {
             timeout,
             json,
         ),
-        Commands::Trace { command } => match command {
-            TraceCommand::Watch { process } => commands::trace::watch(&work_dir, config, process),
-        },
+        Commands::Trace { command } => commands::trace::run(&work_dir, config, command),
         Commands::Completions { shell } => commands::completions::run(shell),
         Commands::Targets { features, json } => commands::targets::run(features, json),
     }

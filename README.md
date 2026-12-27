@@ -61,6 +61,7 @@ install it; in CI, install it first with `comline component add comline/rust`.
 | `comline generation pin [--target <lang>] [--generator <name>[@<version>]] [--dry-run]` | Run the installed generators over the package, writing nothing, then name each in `config.idp` as the one its language was proven with: name, version and hash. A package can't name a linked build. |
 | `comline conformance --impl <cmd> [--wire <name>] [--corpus <dir>]` | Run a wire profile's implementation (a process speaking the conformance ops protocol) against the vectors its package ships beside each profile (`profiles/x.json` → `profiles/x.vectors.json`). Reports proven facts and failed cases with byte diffs; exits `1` on any failure. |
 | `comline trace watch [<process>]` | Show a running process's calls as they happen, with their rates, latencies and failures, named from the package's schemas. The process only writes to memory it shares. 64-bit Linux only, for now. |
+| `comline trace serve [--listen <address>] [--package <dir>]` | Offer what every recording process does to Prometheus, at `/metrics`: calls by outcome, latencies, connections and failures. `comline trace dashboard` prints a Grafana dashboard for it. |
 | `comline completions <shell>` | Print a shell completion script to stdout. |
 
 `pkg` is short for `package`, `cfg` for `config` and `gen` for `generation`.
