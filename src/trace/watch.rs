@@ -1,6 +1,8 @@
 //! Reading a process's records as they come, and putting its calls together.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt;
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -55,11 +57,46 @@ pub enum EventKind {
     Unreadable,
 }
 
+/// What a call goes by.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Name {
+    Known {
+        protocol: String,
+        function: String,
+    },
+
+    /// By its numbers, which is all a trace has. A call can lack its protocol's.
+    Numbers {
+        protocol: Option<u16>,
+        function: u16,
+    },
+
+    /// A peer's call that this process doesn't have.
+    NoSuch,
+
+    /// It failed, and its start wasn't seen.
+    NotSeen,
+}
+
+impl fmt::Display for Name {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Known { protocol, function } => write!(f, "{protocol}.{function}"),
+            Self::Numbers { protocol, function } => match protocol {
+                Some(protocol) => write!(f, "protocol {protocol} function {function}"),
+                None => write!(f, "function {function}"),
+            },
+            Self::NoSuch => f.write_str("(no such call)"),
+            Self::NotSeen => f.write_str("(unknown)"),
+        }
+    }
+}
+
 /// A call that came to its end.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Call {
     pub side: Side,
-    pub name: Rc<str>,
+    pub name: Rc<Name>,
 
     /// `None` for one that failed before it got a number.
     pub request: Option<u64>,
@@ -87,7 +124,7 @@ pub enum Outcome {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     pub side: Side,
-    pub name: Rc<str>,
+    pub name: Rc<Name>,
     pub recent: Recent,
 
     /// Errors that the schema declares, and other failures: all since the watching
@@ -98,13 +135,13 @@ pub struct Row {
 
 /// Everything but the followers, which lend out what they read.
 struct Calls {
-    names: Names,
+    names: Rc<RefCell<Names>>,
 
     /// Whether some connection's schemas aren't in the package.
     unnamed: bool,
 
     connections: HashMap<ConnectionId, Connection>,
-    rows: BTreeMap<(Rc<str>, Side), Counted>,
+    rows: BTreeMap<(Rc<Name>, Side), Counted>,
 
     /// Whether the trace has a clock.
     timed: bool,
@@ -132,7 +169,7 @@ struct Open {
     at: i64,
     protocol: Option<u16>,
     function: Option<u16>,
-    name: Rc<str>,
+    name: Rc<Name>,
 
     /// What went wrong with it already.
     trouble: Option<String>,
@@ -164,7 +201,7 @@ impl Now {
 
 impl Watch {
     /// Watches from the oldest record that's still there.
-    pub fn new<S: Source>(region: &Region<S>, names: Names) -> Self {
+    pub fn new<S: Source>(region: &Region<S>, names: Rc<RefCell<Names>>) -> Self {
         let header = region.header();
         let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
         let since_1970 = since_1970.map_or(0, |since| since.as_nanos() as u64);
@@ -250,10 +287,6 @@ impl Watch {
             failed: counted.failed,
         });
         rows.collect()
-    }
-
-    pub fn names(&self) -> &Names {
-        &self.calls.names
     }
 
     /// Whether some calls are shown by their numbers.
@@ -358,12 +391,12 @@ impl Calls {
                         open.trouble = Some(recovered(recovery, &open.name));
                         if recovery == Recovery::UnknownCall {
                             // A peer can make up any number of these.
-                            open.name = NO_SUCH_CALL.into();
+                            open.name = Name::NoSuch.into();
                         }
                     }
                     // It was handled already.
                     None => {
-                        let what = recovered(recovery, NOT_SEEN);
+                        let what = recovered(recovery, &Name::NotSeen);
                         push(EventKind::Trouble(format!("request {request_id}: {what}")));
                     }
                 }
@@ -418,7 +451,7 @@ impl Calls {
         let one_way = outcome == Outcome::OneWay && side == Side::Sent;
         let (name, began) = match open {
             Some(open) => (open.name, Some(open.at)),
-            None => (NOT_SEEN.into(), None),
+            None => (Name::NotSeen.into(), None),
         };
         let took = began.filter(|_| self.timed && !one_way);
         let took = took.map(|began| Duration::from_nanos(at.saturating_sub(began).max(0) as u64));
@@ -454,7 +487,7 @@ impl Calls {
     }
 
     fn describe(&mut self, id: ConnectionId, section: usize, ir_hash: Option<u64>) {
-        let schemas = ir_hash.and_then(|hash| self.names.find(hash));
+        let schemas = ir_hash.and_then(|hash| self.names.borrow_mut().find(hash));
         self.unnamed |= schemas.is_none();
         let connection = self.connections.entry(id).or_default();
         connection.section = section;
@@ -483,22 +516,15 @@ impl Calls {
     }
 }
 
-/// What a call goes by that failed, and whose start wasn't seen.
-const NOT_SEEN: &str = "(unknown)";
-
-/// What a peer's call goes by that this process doesn't have.
-const NO_SUCH_CALL: &str = "(no such call)";
-
 type Finished = (Side, Option<u64>, Option<Open>, Outcome);
 
 impl Connection {
     fn start(&self, at: i64, protocol: Option<u16>, function: Option<u16>) -> Open {
         let schemas = self.schemas.as_deref();
         let name = function.and_then(|function| schemas?.call(protocol, function));
-        let name = name.unwrap_or_else(|| match (protocol, function) {
-            (_, None) => NO_SUCH_CALL.into(),
-            (None, Some(function)) => format!("function {function}"),
-            (Some(protocol), Some(function)) => format!("protocol {protocol} function {function}"),
+        let name = name.unwrap_or(match function {
+            Some(function) => Name::Numbers { protocol, function },
+            None => Name::NoSuch,
         });
         Open {
             at,
@@ -540,7 +566,7 @@ fn said(error: Error) -> String {
 }
 
 /// What went wrong with a peer's call, which goes by `name`.
-fn recovered(recovery: Recovery, name: &str) -> String {
+fn recovered(recovery: Recovery, name: &Name) -> String {
     match recovery {
         Recovery::ParamsRefused(error) => format!("its arguments were refused: {error}"),
         Recovery::HandlerFailed(error) => format!("its handler failed: {error}"),
@@ -599,7 +625,7 @@ mod tests {
             |observation: Observation<'_>| recording.observe(ConnectionId(1), &observation);
 
         let region = Region::new(&memory[..]).unwrap();
-        let mut watch = Watch::new(&region, Names::default());
+        let mut watch = Watch::new(&region, Rc::default());
         first(&mut observe);
         let one = watch.read(&region);
         then(&mut observe);
@@ -680,7 +706,7 @@ mod tests {
             |_| {},
         );
         assert_eq!(rows.len(), 1);
-        assert_eq!((&*rows[0].name, rows[0].failed), (NO_SUCH_CALL, 20));
+        assert_eq!((&*rows[0].name, rows[0].failed), (&Name::NoSuch, 20));
         let EventKind::Call(call) = &one[3].kind else {
             panic!("{:?}", one[3]);
         };

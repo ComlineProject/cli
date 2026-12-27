@@ -24,12 +24,12 @@ use tracing::subscriber::{with_default, NoSubscriber};
 
 use crate::commands::core_err;
 use crate::history;
+use crate::trace::watch::Name;
 
-/// The names of a package's calls, for each of its versions.
+/// The names of some packages' calls, for each of their versions.
 #[derive(Debug, Default)]
 pub struct Names {
-    /// The package, if there's one to look in.
-    package: Option<PathBuf>,
+    packages: Vec<PathBuf>,
 
     known: HashMap<u64, Rc<Schemas>>,
 
@@ -63,20 +63,15 @@ struct Protocol {
 }
 
 impl Names {
-    /// The names in the package at `package`, or none at all.
-    pub fn new(package: Option<PathBuf>) -> Self {
+    /// The names in these packages. Without any, there are none.
+    pub fn new(packages: impl IntoIterator<Item = PathBuf>) -> Self {
         Self {
-            package,
+            packages: packages.into_iter().collect(),
             ..Self::default()
         }
     }
 
-    /// The package they come from.
-    pub fn package(&self) -> Option<&Path> {
-        self.package.as_deref()
-    }
-
-    /// The schemas with the digest `hash`. `None` when the package has no such.
+    /// The schemas with the digest `hash`. `None` when no package has such.
     pub fn find(&mut self, hash: u64) -> Option<Rc<Schemas>> {
         if self.unknown.contains(&hash) {
             return None;
@@ -92,29 +87,28 @@ impl Names {
         found
     }
 
-    /// Reads the package until it finds `hash`: the working tree as it is now, then
-    /// the history from its newest version. A version that can't be read has no
-    /// names to give.
+    /// Reads the packages until it finds `hash`: each one's working tree as it is
+    /// now, then its history from the newest version. A version that can't be read has
+    /// no names to give.
     fn look_for(&mut self, hash: u64) {
-        let Some(package) = self.package.clone() else {
-            return;
-        };
-        if let Ok(schemas) = working_tree(&package) {
-            self.known.extend(schemas);
-        }
-        if self.known.contains_key(&hash) {
-            return;
-        }
-
-        for entry in history::load(&package).unwrap_or_default() {
-            if !self.read.insert(entry.hash) {
-                continue;
-            }
-            if let Ok(schemas) = built(&package, &entry) {
+        for package in self.packages.clone() {
+            if let Ok(schemas) = working_tree(&package) {
                 self.known.extend(schemas);
             }
             if self.known.contains_key(&hash) {
                 return;
+            }
+
+            for entry in history::load(&package).unwrap_or_default() {
+                if !self.read.insert(entry.hash) {
+                    continue;
+                }
+                if let Ok(schemas) = built(&package, &entry) {
+                    self.known.extend(schemas);
+                }
+                if self.known.contains_key(&hash) {
+                    return;
+                }
             }
         }
     }
@@ -123,9 +117,12 @@ impl Names {
 impl Schemas {
     /// The name of a call, `Orders.place`. `None` when these schemas have no such,
     /// or can't tell which it is.
-    pub fn call(&self, protocol: Option<u16>, function: u16) -> Option<String> {
+    pub fn call(&self, protocol: Option<u16>, function: u16) -> Option<Name> {
         let (protocol, function) = self.function(protocol, function)?;
-        Some(format!("{}.{function}", protocol.name))
+        Some(Name::Known {
+            protocol: protocol.name.clone(),
+            function: function.into(),
+        })
     }
 
     /// The name of an error that a call's reply carried.
@@ -322,9 +319,13 @@ mod tests {
                 protocol(None, "Legacy", &["ping", "reset"]),
             ],
         };
-        assert_eq!(schemas.call(Some(0), 0).as_deref(), Some("Orders.place"));
-        assert_eq!(schemas.call(Some(0), 1), None);
-        assert_eq!(schemas.call(None, 0), None, "`send` or `ping`");
-        assert_eq!(schemas.call(None, 1).as_deref(), Some("Legacy.reset"));
+        let call = |protocol, function| {
+            let name = schemas.call(protocol, function);
+            name.map(|name| name.to_string())
+        };
+        assert_eq!(call(Some(0), 0).as_deref(), Some("Orders.place"));
+        assert_eq!(call(Some(0), 1), None);
+        assert_eq!(call(None, 0), None, "`send` or `ping`");
+        assert_eq!(call(None, 1).as_deref(), Some("Legacy.reset"));
     }
 }

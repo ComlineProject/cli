@@ -101,7 +101,8 @@ pub fn title(process: &Process, running: bool, connections: usize, plain: bool) 
 /// What each call adds up to, busiest first.
 pub fn table(mut rows: Vec<Row>) -> Vec<Line> {
     rows.sort_by(|a, b| b.recent.per_second.total_cmp(&a.recent.per_second));
-    let longest = rows.iter().map(|row| row.name.chars().count()).max();
+    let longest = rows.iter().map(|row| row.name.to_string().chars().count());
+    let longest = longest.max();
     let wide = longest.unwrap_or(0).clamp(NAME.0, NAME.1);
 
     let heading = format!(
@@ -113,7 +114,7 @@ pub fn table(mut rows: Vec<Row>) -> Vec<Line> {
         let took = |took: Option<Duration>| took.map_or("-".to_string(), shown_time);
         let numbers = format!(
             "  {:<wide$}  {:<6}  {:>9}  {:>7}  {:>7}",
-            cut(&row.name, wide),
+            cut(&row.name.to_string(), wide),
             shown_side(row.side),
             shown_rate(row.recent.per_second),
             took(row.recent.p50),
@@ -167,7 +168,10 @@ fn shown_call(line: Line, call: &Call) -> Line {
         .map_or(String::new(), |id| format!("request {id}"));
     let took = call.took.map_or(String::new(), shown_time);
     let line = line.then(DIM, format!("{:<6}  ", shown_side(call.side)));
-    let line = line.then(Style::new(), format!("{:<1$}  ", call.name, NAME.0));
+    let line = line.then(
+        Style::new(),
+        format!("{:<1$}  ", call.name.to_string(), NAME.0),
+    );
     let line = line.then(DIM, format!("{request:<11}  "));
     let line = line.then(Style::new(), format!("{took:>7}  "));
     match &call.outcome {
@@ -247,8 +251,11 @@ fn local_time(unix: i64) -> Option<(i32, i32, i32)> {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use super::*;
     use crate::trace::latency::Recent;
+    use crate::trace::watch::Name;
 
     #[test]
     fn times_and_rates_are_short() {
@@ -267,9 +274,12 @@ mod tests {
 
     #[test]
     fn the_busiest_call_is_first() {
-        let row = |name: &str, per_second, failed| Row {
+        let row = |function: &str, per_second, failed| Row {
             side: Side::Served,
-            name: name.into(),
+            name: Rc::new(Name::Known {
+                protocol: "Orders".into(),
+                function: function.into(),
+            }),
             recent: Recent {
                 per_second,
                 p50: Some(Duration::from_micros(90)),
@@ -278,10 +288,7 @@ mod tests {
             declared: 0,
             failed,
         };
-        let lines = table(vec![
-            row("Orders.find", 48.0, 2),
-            row("Orders.place", 120.0, 0),
-        ]);
+        let lines = table(vec![row("find", 48.0, 2), row("place", 120.0, 0)]);
         let lines: Vec<String> = lines.iter().map(|line| line.shown(None, false)).collect();
         assert_eq!(
             lines,

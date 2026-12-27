@@ -578,7 +578,9 @@ and gives each connection's builder a `recording()` as its observer.
 
 Examples:
   comline trace watch
-  comline trace watch 4242")]
+  comline trace watch 4242
+  comline trace serve
+  comline trace dashboard > comline.json")]
     Trace {
         #[command(subcommand)]
         command: TraceCommand,
@@ -1040,6 +1042,44 @@ Examples:
         #[arg(value_name = "PROCESS")]
         process: Option<u32>,
     },
+
+    /// Offer what every recording process does to Prometheus, at `/metrics`
+    #[command(long_about = "\
+Follow every process of this user that records, those that start later included, \
+and offer what they do at `/metrics` for Prometheus to collect: calls by outcome, \
+how long they took, connections, frames and failures. 64-bit Linux only, for now.
+
+Metrics are labelled with the program, the protocol, the call and the outcome. \
+What calls carry is never shown. It listens on this machine only, unless \
+`--listen` says otherwise.
+
+Calls have the names of the schemas a process was built with, when they're in \
+one of the packages given, or without any in the package here. Otherwise the \
+labels are their numbers.
+
+Examples:
+  comline trace serve
+  comline trace serve --package ../orders --package ../billing
+  comline trace serve --listen 0.0.0.0:10070
+  comline trace dashboard > comline.json")]
+    Serve {
+        /// Where to listen; port 0 picks a free one
+        #[arg(long, value_name = "ADDRESS", default_value = "127.0.0.1:10070")]
+        listen: std::net::SocketAddr,
+
+        /// Take names from the package in this directory (repeatable)
+        #[arg(long = "package", value_name = "DIR")]
+        packages: Vec<PathBuf>,
+    },
+
+    /// Print a Grafana dashboard for what `trace serve` offers
+    #[command(long_about = "\
+Print a Grafana dashboard, as JSON, for the metrics of `comline trace serve`. In \
+Grafana, import it under Dashboards, and pick the Prometheus that collects them.
+
+Examples:
+  comline trace dashboard > comline.json")]
+    Dashboard,
 }
 
 /// `comline cache <subcommand>`.
