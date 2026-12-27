@@ -522,7 +522,7 @@ impl Connection {
     fn start(&self, at: i64, protocol: Option<u16>, function: Option<u16>) -> Open {
         let schemas = self.schemas.as_deref();
         let name = function.and_then(|function| schemas?.call(protocol, function));
-        let name = name.unwrap_or_else(|| match function {
+        let name = name.unwrap_or(match function {
             Some(function) => Name::Numbers { protocol, function },
             None => Name::NoSuch,
         });
