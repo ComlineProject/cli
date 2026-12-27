@@ -160,6 +160,27 @@ pub enum CliError {
         repository: String,
     },
 
+    /// `comline trace watch <process>` for one that has no trace.
+    #[error("process {process} has no trace to follow")]
+    #[diagnostic(help("{others}"))]
+    NoTrace { process: u32, others: String },
+
+    /// `comline trace watch` when it could follow several.
+    #[error("several processes can be followed: say which, by its id")]
+    #[diagnostic(help("{processes}"))]
+    SeveralTraces { processes: String },
+
+    /// `comline trace watch` where processes have nowhere to put a trace.
+    #[error("this user has no runtime directory, where processes share their traces")]
+    #[diagnostic(help(
+        "`XDG_RUNTIME_DIR` names it. A login session sets it; `su` and some containers don't"
+    ))]
+    NoRuntimeDirectory,
+
+    /// `comline trace watch` on a system it wasn't built for.
+    #[error("following a process works on 64-bit Linux only, for now")]
+    TraceUnsupported,
+
     /// A component that isn't Comline's own or the user's, not trusted yet.
     #[error("`{name}` {version} is unsafe: nobody has trusted it on this machine")]
     #[diagnostic(help(
@@ -247,6 +268,10 @@ pub fn exit_code_for(report: &miette::Report) -> i32 {
         Some(CliError::ComponentUnsafe { .. }) => EXIT_PRECONDITION,
         Some(CliError::ComponentMissing { .. }) => EXIT_PRECONDITION,
         Some(CliError::PathNotTrusted { .. }) => EXIT_PRECONDITION,
+        Some(CliError::NoTrace { .. }) => EXIT_PRECONDITION,
+        Some(CliError::SeveralTraces { .. }) => EXIT_PRECONDITION,
+        Some(CliError::NoRuntimeDirectory) => EXIT_PRECONDITION,
+        Some(CliError::TraceUnsupported) => EXIT_PRECONDITION,
         None => EXIT_FAILURE,
     }
 }

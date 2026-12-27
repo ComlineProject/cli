@@ -69,7 +69,7 @@ comline-codegen-pipeline = { git = "https://github.com/ComlineProject/generation
 # profile proofs) and its case format, a public spec. Pinned by git rev.
 # Without its default `langsframew` feature, a test framework: the command runs
 # the implementation itself (src/commands/conformance.rs).
-comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "20b3241ff4d631a5c9bb3eab2bed6c7aacd3cf30", default-features = false, features = ["std"] }
+comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "b7132f764ec948b28fc88165259c6763916dbafb", default-features = false, features = ["std"] }
 # `comline doc open` / `--open`: the system's default handler for a file (a
 # browser for HTML). Exact pin; no default features (`reveal` pulls in D-Bus).
 opener = { version = "=0.9.0", default-features = false }
@@ -102,6 +102,14 @@ gen-wasm = ["dep:wasmi", "dep:getrandom", "dep:ureq", "dep:rustls", "dep:rustls-
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# `comline trace`: reading what a process records of its connections, which only
+# works there so far. Same runtime rev as the conformance crate, so there's one
+# `comline-runtime` in the tree. `console` is what `indicatif` draws with.
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
+comline-trace = { git = "https://github.com/ComlineProject/runtime", rev = "b7132f764ec948b28fc88165259c6763916dbafb" }
+comline-runtime = { git = "https://github.com/ComlineProject/runtime", rev = "b7132f764ec948b28fc88165259c6763916dbafb", default-features = false, features = ["alloc"] }
+console = { version = "0.15", default-features = false }
+
 [build-dependencies]
 clap = { version = "4.5.4", features = ["derive"] }
 clap_mangen = "0.2"
@@ -113,6 +121,10 @@ clap_complete = "4.5"
 # is asked by the same code on every platform, and a Windows ConPTY adds
 # flakiness, not coverage.
 expectrl = "0.9"
+
+# A process to follow: the tests record as one.
+[target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dev-dependencies]
+comline-runtime-extra-std = { git = "https://github.com/ComlineProject/runtime", rev = "b7132f764ec948b28fc88165259c6763916dbafb" }
 
 [dev-dependencies]
 assert_cmd = "2.0"

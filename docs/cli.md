@@ -28,6 +28,7 @@ This is the long-form reference. For a two-minute tour see the
   - [`doc`](#comline-doc)
   - [`inspect`](#comline-inspect)
   - [`conformance`](#comline-conformance)
+  - [`trace watch`](#comline-trace-watch)
   - [`completions`](#comline-completions)
 - [Global flags](#global-flags)
 - [Output and exit codes](#output-and-exit-codes)
@@ -1232,6 +1233,76 @@ comline conformance --impl ./target/release/acme-lines-conformance
 comline conformance --impl comline-reference --corpus ../specification --wire comline.packed@1
 ```
 
+### `comline trace watch`
+
+```
+comline trace watch [<process>]
+```
+
+Show what a process does on its Comline connections while it runs: each call as it
+happens, how often each is made, how long it takes and what fails. 64-bit Linux
+only, for now.
+
+The process has to record. In Rust, that's a `LiveTrace` from the runtime's
+`comline-runtime-extra-std`, whose `recording()` is a connection's observer:
+
+```rust
+let trace = LiveTrace::open()?;
+// For each connection, on its builder:
+builder.observer(trace.recording())
+```
+
+It only writes to memory that it shares, under `$XDG_RUNTIME_DIR/comline/trace/`.
+Everything else happens in `comline`, so watching doesn't slow it down.
+
+```
+shop-server · process 4242 · running · 3 connections
+
+  CALL                      RATE      p50      p99  ERRORS  FAILED
+  Orders.place  served    120 /s   310 us   2.1 ms       0       0
+  Orders.find   served     48 /s    90 us   400 us       0       2
+  rates and times are of the last 10 seconds
+
+  12:04:31.207  #3    served  Orders.find       request 42     94 us  ok
+  12:04:31.209  #1    served  Orders.place      request 43    1.9 ms  its handler panicked
+```
+
+- **`sent` or `served`** says whether the process made the call or answered it. A
+  call's time is until its reply arrived, or until it was handled.
+- **ERRORS** counts the errors a schema declares, **FAILED** everything else that
+  went wrong. Both count from when the watching started, and from what was still
+  there of the time before.
+- **`#3`** is the connection, by the process's own number for it.
+
+Which process:
+
+- With no `<process>`, the one that records, or the first to start. When it ends,
+  `comline` waits for the same program to start again, so it can stay open while you
+  rebuild. Ctrl-C stops it.
+- With an id, that process, until it ends. A process that was killed leaves its
+  trace, and its id shows the last of what it recorded. Newer processes remove all
+  but the three newest of those.
+
+**Names** come from the package here, `--path`'s or `--config`'s: from its working
+tree, or the version in its history that the process was built with. A trace has only
+a digest of its schemas, and only schemas with the same digest are used. Without
+them, calls are shown by their numbers (`protocol 2 function 5`).
+
+**When it can't keep up** it goes on from the oldest record that's still there, and
+says how much it missed. Calls that were in that part aren't counted.
+
+Off a terminal, or with `--plain`, it prints a line for each call from now on, and
+the table at the end, on stdout:
+
+```bash
+comline trace watch
+comline --path ../api trace watch 4242
+comline --plain trace watch 4242 > calls.log
+```
+
+Exits `2` when the process has no trace, when there are several to choose from (it
+lists them), and on other systems.
+
 ### `comline completions`
 
 ```
@@ -1264,9 +1335,9 @@ comline completions zsh  > ~/.zfunc/_comline
 
 - **stderr** carries all human-facing output: progress steps, the changelog,
   warnings, errors, and `-v` diagnostics.
-- **stdout** is reserved for machine-readable payloads. Today only
-  `comline completions` writes there, so `comline completions fish | source`
-  and similar pipelines are clean.
+- **stdout** is reserved for what a command is asked for, such as
+  `comline completions`' script or `comline trace watch`'s calls, so
+  `comline completions fish | source` and similar pipelines are clean.
 - Color is applied through `anstream`: it is stripped automatically when stderr
   is not a terminal or when `NO_COLOR` is set. `--plain` also drops the leading
   symbols and changelog emoji, not just color.

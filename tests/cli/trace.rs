@@ -1,0 +1,446 @@
+//! `comline trace watch`, following this process: the tests record what a
+//! connection would.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{channel, Receiver};
+use std::thread;
+use std::time::Duration;
+
+use comline_runtime::contract::{ConnectionId, OutcomeKind, RuntimeError};
+use comline_runtime::handshake::Facts;
+use comline_runtime::observe::{Observation, Observer};
+use comline_runtime_extra_std::trace::LiveTrace;
+use expectrl::{ControlCode, Expect};
+use tempfile::TempDir;
+
+use crate::store_terminal::{finish, on_terminal};
+use crate::util::*;
+
+/// The user's runtime directory, for one test. In memory, as the real one is.
+struct Runtime(TempDir);
+
+impl Runtime {
+    fn new() -> Self {
+        let shm = Path::new("/dev/shm");
+        Self(match shm.is_dir() {
+            true => tempfile::tempdir_in(shm).unwrap(),
+            false => tempfile::tempdir().unwrap(),
+        })
+    }
+
+    fn traces(&self) -> PathBuf {
+        self.0.path().join("comline/trace")
+    }
+
+    fn trace(&self) -> LiveTrace {
+        LiveTrace::builder()
+            .directory(self.traces())
+            .open()
+            .unwrap()
+    }
+
+    /// `comline --plain trace watch <args>` in `project`.
+    fn command(&self, project: &Path, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_comline"));
+        command
+            .current_dir(project)
+            .env("COMLINE_CACHE", test_cache())
+            .env("XDG_RUNTIME_DIR", self.0.path())
+            .args(args);
+        command
+    }
+
+    fn watch(&self, project: &Path) -> Watching {
+        let id = std::process::id().to_string();
+        let command = self.command(project, &["--plain", "trace", "watch", &id]);
+        Watching::start(command)
+    }
+}
+
+/// The command while it runs.
+struct Watching {
+    child: Child,
+    out: Receiver<String>,
+    err: Receiver<String>,
+}
+
+impl Watching {
+    fn start(mut command: Command) -> Self {
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let out = lines(child.stdout.take().unwrap());
+        let err = lines(child.stderr.take().unwrap());
+        Self { child, out, err }
+    }
+
+    /// The next line on stdout that has all of `parts`.
+    fn line(&self, parts: &[&str]) -> String {
+        next(&self.out, parts)
+    }
+
+    fn said(&self, parts: &[&str]) -> String {
+        next(&self.err, parts)
+    }
+
+    /// The rest of stdout, once it ended by itself.
+    fn rest(mut self) -> Vec<String> {
+        let rest = self.out.iter().collect();
+        assert!(self.child.wait().unwrap().success());
+        rest
+    }
+}
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn lines(from: impl Read + Send + 'static) -> Receiver<String> {
+    let (send, receive) = channel();
+    thread::spawn(move || {
+        for line in BufReader::new(from).lines().map_while(Result::ok) {
+            if send.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    receive
+}
+
+fn next(from: &Receiver<String>, parts: &[&str]) -> String {
+    let mut seen = Vec::new();
+    loop {
+        match from.recv_timeout(Duration::from_secs(60)) {
+            Ok(line) if parts.iter().all(|part| line.contains(part)) => return line,
+            Ok(line) => seen.push(line),
+            Err(why) => panic!("no line with {parts:?} ({why}) in {seen:#?}"),
+        }
+    }
+}
+
+/// The chat package, built, and what a process has that was generated from it.
+struct Chat {
+    project: PathBuf,
+
+    /// What generated code passes to its handshake.
+    digest: u64,
+
+    protocol: u16,
+    send: u16,
+    note: u16,
+}
+
+impl Chat {
+    #[cfg(feature = "gen-wasm")]
+    fn new(temp: &Path) -> Self {
+        let project = copy_fixture("chat_project", temp);
+        for args in [["package", "build"], ["generation", "--plain"]] {
+            comline_cmd()
+                .current_dir(&project)
+                .args(args)
+                .assert()
+                .success();
+        }
+
+        let inspect = comline_cmd()
+            .current_dir(&project)
+            .args(["inspect", "--json"])
+            .output()
+            .unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&inspect.stdout).unwrap();
+        let protocol = &report["facts"]["protocols"][0];
+        let number = |of: &serde_json::Value| of["number"].as_u64().unwrap() as u16;
+        let function = |name| {
+            let functions = protocol["functions"].as_array().unwrap();
+            number(functions.iter().find(|f| f["name"] == name).unwrap())
+        };
+        Self {
+            digest: digest(&project.join("generated")).expect("generated code has a digest"),
+            protocol: number(protocol),
+            send: function("send"),
+            note: function("note"),
+            project,
+        }
+    }
+}
+
+/// The digest in the generated code under `directory`.
+#[cfg(feature = "gen-wasm")]
+fn digest(directory: &Path) -> Option<u64> {
+    let paths = fs::read_dir(directory).unwrap().map(|e| e.unwrap().path());
+    paths.into_iter().find_map(|path| {
+        if path.is_dir() {
+            return digest(&path);
+        }
+        let code = fs::read_to_string(&path).ok()?;
+        let (_, after) = code.split_once("CONNECTION_IR_HASH: u64 = 0x")?;
+        let (digits, _) = after.split_once(';')?;
+        u64::from_str_radix(&digits.replace('_', ""), 16).ok()
+    })
+}
+
+const CONNECTION: ConnectionId = ConnectionId(7);
+
+fn open(recording: &mut impl Observer, digest: u64) {
+    let started = Observation::HandshakeStarted {
+        name: "comline.handshake@2",
+        local: &Facts::new(digest, "comline.packed@1", "comline.call@3"),
+        package: None,
+    };
+    recording.observe(CONNECTION, &started);
+}
+
+fn send(recording: &mut impl Observer, protocol: u16, call: u16, request_id: u64) {
+    let sent = Observation::CallSent {
+        request_id,
+        protocol: Some(protocol),
+        call,
+        one_way: false,
+        len: 21,
+    };
+    recording.observe(CONNECTION, &sent);
+}
+
+fn reply(recording: &mut impl Observer, request_id: u64, outcome: OutcomeKind) {
+    let replied = Observation::ReplyReceived {
+        request_id,
+        outcome,
+    };
+    recording.observe(CONNECTION, &replied);
+}
+
+#[cfg(feature = "gen-wasm")]
+#[test]
+fn calls_are_shown_by_name_as_they_happen() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let chat = Chat::new(temp.path());
+    let trace = runtime.trace();
+    let mut recording = trace.recording();
+    open(&mut recording, chat.digest);
+
+    // Done before it's watched: in the totals, and not told of.
+    send(&mut recording, chat.protocol, chat.send, 0);
+    reply(&mut recording, 0, OutcomeKind::Ok);
+
+    let watching = runtime.watch(&chat.project);
+    watching.said(&["following ", &format!("(process {})", std::process::id())]);
+
+    send(&mut recording, chat.protocol, chat.send, 1);
+    reply(&mut recording, 1, OutcomeKind::Ok);
+    let first = watching.line(&["#7", "sent", "Chat.send"]);
+    assert!(first.contains("request 1 "), "{first}");
+    assert!(first.ends_with(" ok"), "{first}");
+
+    // An error that the schema declares, and a failure.
+    send(&mut recording, chat.protocol, chat.send, 2);
+    reply(&mut recording, 2, OutcomeKind::Err(1));
+    watching.line(&["Chat.send", "request 2 ", "TooLong"]);
+    send(&mut recording, chat.protocol, chat.send, 3);
+    let timed_out = Observation::CallFailed {
+        request_id: Some(3),
+        error: RuntimeError::Timeout,
+    };
+    recording.observe(CONNECTION, &timed_out);
+    watching.line(&["Chat.send", "request 3 ", "timed out"]);
+
+    // The peer's, which nobody waits for.
+    let received = Observation::RequestReceived {
+        request_id: 1,
+        protocol: Some(chat.protocol),
+        call: Some(chat.note),
+    };
+    let handled = Observation::Handled {
+        request_id: 1,
+        outcome: OutcomeKind::None,
+    };
+    recording.observe(CONNECTION, &received);
+    recording.observe(CONNECTION, &handled);
+    watching.line(&["served", "Chat.note", "one-way"]);
+
+    // It ends with the process, and says what it all came to.
+    drop(recording);
+    drop(trace);
+    let rest = watching.rest();
+    assert!(rest[0].contains("connection ended"), "{rest:#?}");
+    assert!(rest[1].contains(" - ended - 0 connections"), "{rest:#?}");
+    let row = |name: &str| {
+        let row = rest[2..].iter().find(|line| line.contains(name)).unwrap();
+        row.split_whitespace().collect::<Vec<_>>()
+    };
+    assert_eq!(row("Chat.send")[1], "sent");
+    assert_eq!(
+        row("Chat.send")[8..],
+        ["1", "1"],
+        "one declared, one failed"
+    );
+    assert_eq!(row("Chat.note")[1], "served");
+    assert_eq!(row("Chat.note")[8..], ["0", "0"]);
+}
+
+/// A process keeps the names it was built with, whatever the package does since.
+#[cfg(feature = "gen-wasm")]
+#[test]
+fn names_come_from_the_history() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let chat = Chat::new(temp.path());
+    let schema = chat.project.join("src/chat.ids");
+    let changed = fs::read_to_string(&schema)
+        .unwrap()
+        .replace("function send", "function post");
+    fs::write(&schema, changed).unwrap();
+
+    let trace = runtime.trace();
+    let mut recording = trace.recording();
+    open(&mut recording, chat.digest);
+    let watching = runtime.watch(&chat.project);
+    watching.said(&["following "]);
+    send(&mut recording, chat.protocol, chat.send, 1);
+    reply(&mut recording, 1, OutcomeKind::Ok);
+    watching.line(&["Chat.send", "ok"]);
+
+    // Schemas that no version has: any name would be a guess.
+    let mut other = trace.recording();
+    let started = Observation::HandshakeStarted {
+        name: "comline.handshake@2",
+        local: &Facts::new(!chat.digest, "comline.packed@1", "comline.call@3"),
+        package: None,
+    };
+    other.observe(ConnectionId(8), &started);
+    let sent = Observation::CallSent {
+        request_id: 1,
+        protocol: Some(chat.protocol),
+        call: chat.send,
+        one_way: true,
+        len: 21,
+    };
+    other.observe(ConnectionId(8), &sent);
+    let numbers = format!("protocol {} function {}", chat.protocol, chat.send);
+    watching.line(&["#8", &numbers, "one-way"]);
+    watching.said(&["no version of the package in"]);
+}
+
+#[test]
+fn without_a_package_calls_have_their_numbers() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let trace = runtime.trace();
+    let mut recording = trace.recording();
+    open(&mut recording, 1);
+    let watching = runtime.watch(temp.path());
+    watching.said(&["following "]);
+    send(&mut recording, 2, 5, 1);
+    reply(&mut recording, 1, OutcomeKind::Fault);
+    watching.line(&[
+        "protocol 2 function 5",
+        "request 1 ",
+        "the peer couldn't answer",
+    ]);
+    watching.said(&["shown by their numbers", "--path <dir>"]);
+}
+
+/// What a killed process leaves is its file, without the lock.
+#[test]
+fn the_last_of_a_process_that_was_killed_is_shown() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let trace = runtime.trace();
+    let mut recording = trace.recording();
+    open(&mut recording, 1);
+    send(&mut recording, 2, 5, 1);
+    reply(&mut recording, 1, OutcomeKind::Ok);
+    let left = runtime.traces().join("1.ctrace");
+    fs::copy(trace.path(), &left).unwrap();
+
+    let output = runtime
+        .command(temp.path(), &["--plain", "trace", "watch", "1"])
+        .output()
+        .unwrap();
+    let (out, err) = (
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    );
+    assert!(output.status.success(), "{err}");
+    assert!(err.contains("this is the last it recorded"), "{err}");
+    let mut lines = out.lines();
+    assert!(lines.next().unwrap().ends_with(" ok"), "{out}");
+    assert!(lines.next().unwrap().contains(" - ended - "), "{out}");
+}
+
+#[test]
+fn which_process_has_to_be_clear() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let refused = |args: &[&str]| {
+        let output = runtime.command(temp.path(), args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        String::from_utf8(output.stderr).unwrap()
+    };
+
+    let err = refused(&["--plain", "trace", "watch", "1"]);
+    assert!(err.contains("process 1 has no trace"), "{err}");
+    assert!(err.contains("none on this machine has one now"), "{err}");
+
+    let trace = runtime.trace();
+    let this = std::process::id().to_string();
+    let err = refused(&["--plain", "trace", "watch", "1"]);
+    assert!(err.contains(&format!("these do: {this} ")), "{err}");
+
+    // Another one, that runs too.
+    let another = runtime.traces().join("1.ctrace");
+    fs::copy(trace.path(), &another).unwrap();
+    let another = fs::File::open(&another).unwrap();
+    // SAFETY: it's an open file.
+    let locked = unsafe {
+        use std::os::fd::AsRawFd;
+        libc::flock(another.as_raw_fd(), libc::LOCK_EX)
+    };
+    assert_eq!(locked, 0);
+    let err = refused(&["--plain", "trace", "watch"]);
+    assert!(err.contains("several processes can be followed"), "{err}");
+    assert!(err.contains(&this), "{err}");
+}
+
+#[test]
+fn there_has_to_be_a_place_for_traces() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let output = runtime
+        .command(temp.path(), &["--plain", "trace", "watch"])
+        .env_remove("XDG_RUNTIME_DIR")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert!(err.contains("XDG_RUNTIME_DIR"), "{err}");
+}
+
+/// On a terminal it takes the whole screen, and gives it back.
+#[test]
+fn a_terminal_is_drawn_on_and_put_back() {
+    let (temp, runtime) = (tempfile::tempdir().unwrap(), Runtime::new());
+    let mut session = on_terminal(runtime.command(temp.path(), &["trace", "watch"]));
+    session.expect("waiting for a process").unwrap();
+
+    // One that starts while it waits.
+    let trace = runtime.trace();
+    session.expect("\x1b[?1049h").unwrap();
+    session.expect("running").unwrap();
+    let mut recording = trace.recording();
+    open(&mut recording, 1);
+    send(&mut recording, 2, 5, 1);
+    reply(&mut recording, 1, OutcomeKind::Ok);
+    session.expect("1 connection").unwrap();
+    session.expect("request 1").unwrap();
+
+    session.send(ControlCode::EndOfText).unwrap();
+    session.expect("\x1b[?1049l").unwrap();
+    let (rest, code) = finish(session);
+    assert_eq!(code, 0);
+    assert!(rest.contains("protocol 2 function 5"), "{rest}");
+}
