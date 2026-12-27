@@ -31,8 +31,8 @@ pub struct Area {
 
     above: Above,
 
-    /// How many lines are drawn now.
-    height: usize,
+    /// The lines that are drawn now, by how many columns each has.
+    lines: Vec<usize>,
 
     drawn: Option<Instant>,
 }
@@ -53,7 +53,7 @@ impl Area {
             terminal: Term::stderr(),
             output,
             above: Above::default(),
-            height: 0,
+            lines: Vec::new(),
             drawn: None,
         }
     }
@@ -100,14 +100,16 @@ impl Area {
     /// Print what's left, and nothing below it.
     pub fn close(mut self) {
         self.above.end_line();
-        self.redraw(&[], 0);
+        let (_, width) = self.terminal.size();
+        self.redraw(&[], width.into());
     }
 
     fn redraw(&mut self, lines: &[Line], width: usize) {
         // Shown at once, by the terminals that know how: nothing flickers.
         let mut all = b"\x1b[?2026h".to_vec();
-        if self.height > 0 {
-            all.extend(format!("\x1b[{}A", self.height).as_bytes());
+        let height = rows(&self.lines, width);
+        if height > 0 {
+            all.extend(format!("\x1b[{height}A").as_bytes());
         }
         all.extend(b"\r\x1b[J");
 
@@ -121,11 +123,11 @@ impl Area {
         let styled = console::colors_enabled_stderr();
         let unfinished = self.above.unfinished(width);
         let lines = lines.iter().map(|line| line.shown(Some(width), styled));
-        self.height = 0;
+        self.lines.clear();
         for line in unfinished.into_iter().chain(lines) {
             all.extend(line.as_bytes());
             all.push(b'\n');
-            self.height += 1;
+            self.lines.push(console::measure_text_width(&line));
         }
         all.extend(b"\x1b[?2026l");
         write(&all);
@@ -136,6 +138,15 @@ impl Drop for Area {
     fn drop(&mut self) {
         write(b"\x1b[?25h");
     }
+}
+
+/// How many rows `lines` take, by the columns of each, where there are `width` now.
+/// A terminal that was made narrower wrapped them.
+fn rows(lines: &[usize], width: usize) -> usize {
+    let rows = lines
+        .iter()
+        .map(|columns| columns.div_ceil(width.max(1)).max(1));
+    rows.sum()
 }
 
 impl Above {
@@ -212,6 +223,13 @@ mod tests {
         above.end_line();
         above.end_line();
         assert_eq!(above.lines, b"one\ntwo\nthree\nName: \n");
+    }
+
+    #[test]
+    fn what_was_drawn_is_found_in_a_narrower_terminal() {
+        assert_eq!(rows(&[0, 80, 41, 40], 80), 4);
+        assert_eq!(rows(&[0, 80, 41, 40], 40), 6);
+        assert_eq!(rows(&[], 40), 0);
     }
 
     #[test]
