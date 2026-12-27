@@ -58,7 +58,14 @@ pub const COMMAND_GROUPS: &[(&str, &[&str])] = &[
     ("Generation", &["generation", "doc", "inspect"]),
     (
         "Tooling",
-        &["component", "targets", "conformance", "completions", "help"],
+        &[
+            "component",
+            "targets",
+            "conformance",
+            "trace",
+            "completions",
+            "help",
+        ],
     ),
 ];
 
@@ -560,6 +567,23 @@ Examples:
         json: bool,
     },
 
+    /// Follow what a running process does on its Comline connections
+    #[command(long_about = "\
+Read what a process on this machine records of its connections, while it runs. \
+The process only writes to memory it shares. Finding names, adding up and \
+showing are done here, and never slow it down.
+
+It has to record: a Rust program opens a `LiveTrace` (`comline-runtime-extra-std`) \
+and gives each connection's builder a `recording()` as its observer.
+
+Examples:
+  comline trace watch
+  comline trace watch 4242")]
+    Trace {
+        #[command(subcommand)]
+        command: TraceCommand,
+    },
+
     /// Print a shell completion script to stdout
     #[command(long_about = "\
 Write a completion script for the given shell to stdout.
@@ -983,6 +1007,38 @@ Examples:
         /// Show what would be removed without writing anything
         #[arg(long)]
         dry_run: bool,
+    },
+}
+
+/// `comline trace <subcommand>`.
+#[derive(Debug, clap::Subcommand)]
+pub enum TraceCommand {
+    /// Show a process's calls as they happen, how often and how long they take
+    #[command(long_about = "\
+Show a process's calls as they happen, with their rates, latencies and failures. \
+64-bit Linux only, for now.
+
+Without a process id, it follows the one process that records, or waits for one \
+to start. When that ends, it waits for the same program to start again, until \
+Ctrl-C. With an id, it stops when the process ends. The id of one that was \
+killed shows the last of what it recorded.
+
+Calls have the names of the schemas the process was built with, when they're in \
+the package here (or `--path`'s): its working tree or a version in its history. \
+Otherwise they're shown by their numbers.
+
+Off a terminal, or with `--plain`, it prints a line for each call from now on, \
+and the totals at the end.
+
+Examples:
+  comline trace watch
+  comline trace watch 4242
+  comline --path ../api trace watch
+  comline --plain trace watch 4242 > calls.log")]
+    Watch {
+        /// The process to follow, by its id
+        #[arg(value_name = "PROCESS")]
+        process: Option<u32>,
     },
 }
 

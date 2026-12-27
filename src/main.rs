@@ -8,6 +8,8 @@ mod external;
 mod history;
 mod offer;
 mod release;
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+mod trace;
 mod trust;
 mod ui;
 mod watch;
@@ -21,7 +23,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use cli::{
     CacheCommand, Cli, Commands, ComponentCommand, ConfigCommand, DepsCommand, GenerationCommand,
-    PackageCommand, StoreCommand,
+    PackageCommand, StoreCommand, TraceCommand,
 };
 
 fn main() -> ExitCode {
@@ -378,6 +380,9 @@ fn run(cli: Cli) -> Result<()> {
             timeout,
             json,
         ),
+        Commands::Trace { command } => match command {
+            TraceCommand::Watch { process } => commands::trace::watch(&work_dir, config, process),
+        },
         Commands::Completions { shell } => commands::completions::run(shell),
         Commands::Targets { features, json } => commands::targets::run(features, json),
     }

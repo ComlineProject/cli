@@ -25,6 +25,7 @@ pub mod release;
 pub mod remove;
 pub mod store;
 pub mod targets;
+pub mod trace;
 
 use std::path::Path;
 
