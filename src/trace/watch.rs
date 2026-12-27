@@ -602,6 +602,7 @@ mod tests {
         started_unix: 0,
         runtime: "test",
         runtime_version: "0",
+        program: None,
     };
 
     const LAYOUT: Layout = Layout {
