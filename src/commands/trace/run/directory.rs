@@ -41,7 +41,7 @@ pub struct Directory {
     pub used: bool,
 }
 
-/// A trace that's still there at the end.
+/// A process with a trace that's still there at the end.
 pub struct Left {
     pub process: Process,
     pub running: bool,
@@ -129,6 +129,8 @@ impl Directory {
             })
             .collect();
         left.retain(|left| left.running || keep);
+        // The traces of one are next to each other.
+        left.dedup_by_key(|left| left.process.id);
 
         if left.is_empty() {
             let _ = remove(&self.path);

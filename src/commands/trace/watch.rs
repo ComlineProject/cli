@@ -12,8 +12,8 @@ use console::Term;
 use miette::{IntoDiagnostic, Result};
 
 use super::find::{
-    catch_interrupts, directory, interrupted, list, open, package, process, running, LOOK_EVERY,
-    READ_EVERY,
+    self, catch_interrupts, directory, interrupted, list, open, package, process, running,
+    LOOK_EVERY, READ_EVERY,
 };
 use super::followed::Followed;
 use crate::error::CliError;
@@ -34,20 +34,21 @@ pub fn run(
     catch_interrupts();
 
     if let Some(id) = id {
-        let live = open(&directory, id)?;
-        return follow(live, package);
+        for traces in open(&directory, id)? {
+            follow(&directory, traces, package.clone())?;
+        }
+        return Ok(());
     }
     let mut last = None;
-    while let Some(live) = wait_for(&directory, last.as_ref())? {
-        last = Some(process(&live));
-        follow(live, package.clone())?;
+    while let Some(traces) = wait_for(&directory, last.as_ref())? {
+        last = follow(&directory, traces, package.clone())?;
     }
     Ok(())
 }
 
-/// The one process that records, once there's one: the program `last` was, if
-/// it's given. `None` when interrupted.
-fn wait_for(directory: &Path, last: Option<&Process>) -> Result<Option<Live>> {
+/// The traces of the one process that records, once there's one: the program `last`
+/// was, if it's given. `None` when interrupted.
+fn wait_for(directory: &Path, last: Option<&Process>) -> Result<Option<Vec<Live>>> {
     let mut told = false;
     while !interrupted() {
         let mut running = running(directory)?;
@@ -55,14 +56,15 @@ fn wait_for(directory: &Path, last: Option<&Process>) -> Result<Option<Live>> {
             name: Some(name), ..
         }) = last
         {
-            running.retain(|live| process(live).name.as_ref() == Some(name));
+            let is_it = |live: &Live| process(live).name.as_ref() == Some(name);
+            running.retain(|traces| traces.first().is_some_and(is_it));
         }
         if running.len() > 1 {
             let processes = list(&running);
             return Err(CliError::SeveralTraces { processes }.into());
         }
-        if let Some(live) = running.pop() {
-            return Ok(Some(live));
+        if let Some(traces) = running.pop() {
+            return Ok(Some(traces));
         }
 
         if !std::mem::replace(&mut told, true) {
@@ -77,10 +79,20 @@ fn wait_for(directory: &Path, last: Option<&Process>) -> Result<Option<Live>> {
     Ok(None)
 }
 
-/// Shows what a process does until it ends, or this is interrupted.
-fn follow(live: Live, package: Option<PathBuf>) -> Result<()> {
-    let was_running = live.is_running();
-    let mut followed = Followed::new(live, package);
+/// Shows what the process that `traces` are of does until it ends, or this is
+/// interrupted. Which one it was.
+fn follow(
+    directory: &Path,
+    traces: Vec<Live>,
+    package: Option<PathBuf>,
+) -> Result<Option<Process>> {
+    let mut traces = traces.into_iter();
+    let Some(first) = traces.next() else {
+        return Ok(None);
+    };
+    let mut followed = Followed::new(first, package);
+    traces.for_each(|live| followed.take(live));
+    let was_running = followed.is_running();
 
     // What it did until now. A process that's gone has nothing else to show.
     let before = followed.read();
@@ -99,7 +111,15 @@ fn follow(live: Live, package: Option<PathBuf>) -> Result<()> {
     }
 
     let mut running = was_running;
+    let mut looked = Instant::now();
     while running && !interrupted() {
+        // It can open more, also in place of the last one it had.
+        if looked.elapsed() >= LOOK_EVERY || !followed.is_running() {
+            let more = find::of(directory, followed.process.id);
+            more.into_iter().for_each(|live| followed.take(live));
+            looked = Instant::now();
+        }
+
         // Asked first, so that the last records are read after it ended.
         running = followed.is_running();
         let events = followed.read();
@@ -126,14 +146,13 @@ fn follow(live: Live, package: Option<PathBuf>) -> Result<()> {
     for line in followed.totals(running) {
         writeln!(out, "{}", line.shown(None, !ui::plain())).into_diagnostic()?;
     }
-    Ok(())
+    Ok(Some(followed.process))
 }
 
 fn print(events: &[Event], followed: &Followed) -> Result<()> {
-    let header = followed.header();
     let mut out = anstream::stdout().lock();
     for event in events {
-        let line = view::event(event, &header).shown(None, !ui::plain());
+        let line = view::event(event, followed.started()).shown(None, !ui::plain());
         writeln!(out, "{line}").into_diagnostic()?;
     }
     out.flush().into_diagnostic()

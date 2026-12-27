@@ -4,7 +4,6 @@
 use std::time::Duration;
 
 use anstyle::{AnsiColor, Color, Style};
-use comline_trace::Header;
 
 use crate::release::shown_size;
 use crate::trace::latency::SECONDS;
@@ -137,12 +136,13 @@ pub fn footnote() -> Line {
     Line::new(DIM, over)
 }
 
-/// `12:04:31.207  #3  served  Orders.find  request 42  94 us  ok`.
-pub fn event(event: &Event, header: &Header<'_>) -> Line {
+/// `12:04:31.207  #3  served  Orders.find  request 42  94 us  ok`. Its time counts from
+/// `started`, in nanoseconds since 1970.
+pub fn event(event: &Event, started: u64) -> Line {
     let connection = event
         .connection
         .map_or(String::new(), |id| format!("#{id}"));
-    let line = Line::new(DIM, format!("  {}  ", shown_clock(event.at, header)));
+    let line = Line::new(DIM, format!("  {}  ", shown_clock(event.at, started)));
     let line = line.then(Style::new(), format!("{connection:<4}  "));
     match &event.kind {
         EventKind::Call(call) => shown_call(line, call),
@@ -223,8 +223,8 @@ fn shown_rate(per_second: f64) -> String {
 
 /// The time of day here, or how long the trace had been going when its process
 /// didn't know the time.
-fn shown_clock(at: i64, header: &Header<'_>) -> String {
-    let started = i64::try_from(header.started_unix).unwrap_or(0);
+fn shown_clock(at: i64, started: u64) -> String {
+    let started = i64::try_from(started).unwrap_or(0);
     let unix = started.saturating_add(at);
     let millis = unix.rem_euclid(1_000_000_000) / 1_000_000;
     let local = (started > 0).then(|| local_time(unix.div_euclid(1_000_000_000)));

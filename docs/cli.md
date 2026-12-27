@@ -1268,8 +1268,9 @@ of this run's own, so whatever records there was started by the command. That's 
   piped on.
 - **It ends with the command,** and with its exit code. Ctrl-C reaches the command, and
   so does a signal that's sent to `comline`.
-- **One process is shown at a time:** the first that records, and when it ends, the
-  next. Others that record meanwhile are named, with the command that shows them.
+- **One process is shown at a time,** with all its traces: the first that records, and
+  when it ends, the next. Others that record meanwhile are named, with the command that
+  shows them.
 - **A crash can be looked at afterwards.** If the command fails, and nobody stopped it,
   the traces of processes that ended without closing theirs stay, and it says how to
   show them. The newest three runs with such traces are kept.
@@ -1348,6 +1349,10 @@ Which process:
   system service has no runtime directory, so it's given one: with
   `COMLINE_TRACE=/run/shop`, `--directory /run/shop` finds it. Only the user a service
   runs as can read what it records.
+
+A process can have several traces, one for each `LiveTrace` it opens. They're shown as
+one, those it opens later included. Of a process that was killed, each is shown by
+itself: others can have had the same id.
 
 **Names** come from the package here, `--path`'s or `--config`'s: from its working
 tree, or the version in its history that the process was built with. A trace has only

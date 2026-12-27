@@ -8,16 +8,82 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use comline_runtime::contract::{ConnectionId, OutcomeKind};
 use comline_runtime::observe::Recovery;
-use comline_trace::{Error, Follower, Kind, Record, Region, Section, Slot, Source};
+use comline_trace::{Clock, Error, Follower, Header, Kind, Record, Region, Section, Slot, Source};
 
 use crate::trace::latency::{Recent, Window};
 use crate::trace::names::{Names, Schemas};
 
-/// A trace being read, and what it added up to so far.
+/// What a process records, and what it added up to so far. It can have several traces.
 pub struct Watch {
+    /// When the first of them started: times count from there.
+    start: Option<Start>,
+
+    /// How many there were.
+    traces: usize,
+
+    calls: Calls,
+}
+
+/// How far one trace is read.
+pub struct Reader {
+    /// Which of the process's it is.
+    trace: usize,
+
     /// One for each of the trace's sections. A connection's records are all in one.
     followers: Vec<Follower>,
-    calls: Calls,
+
+    /// How many nanoseconds after the first one it started.
+    later: i64,
+
+    /// Whether it has a clock.
+    timed: bool,
+}
+
+struct Start {
+    clock: Clock,
+    clock_id: [u8; 16],
+    ticks_per_second: u64,
+    ticks: u64,
+
+    /// In nanoseconds since 1970. Zero when unknown.
+    unix: u64,
+}
+
+impl Start {
+    fn of(header: &Header<'_>) -> Self {
+        Self {
+            clock: header.clock,
+            clock_id: header.clock_id,
+            ticks_per_second: header.ticks_per_second,
+            ticks: header.started,
+            unix: header.started_unix,
+        }
+    }
+
+    /// The nanoseconds from here to when the trace with `header` started.
+    fn until(&self, header: &Header<'_>) -> i64 {
+        // One clock is exact. The time of day can be set meanwhile, and goes on while
+        // the machine sleeps, but it's all there is between two.
+        let same = (self.clock, self.clock_id) == (header.clock, header.clock_id)
+            && self.ticks_per_second == header.ticks_per_second;
+        if let Some(before) = header.since_start(self.ticks).filter(|_| same) {
+            return before.saturating_neg();
+        }
+        match (self.unix, header.started_unix) {
+            (0, _) | (_, 0) => 0,
+            (from, to) => i64::try_from(i128::from(to) - i128::from(from)).unwrap_or(0),
+        }
+    }
+}
+
+/// Where a record was read.
+#[derive(Clone, Copy)]
+struct Place {
+    trace: usize,
+    section: usize,
+
+    /// Whether the trace has a clock.
+    timed: bool,
 }
 
 /// Whether the process called, or was called.
@@ -30,7 +96,7 @@ pub enum Side {
 /// One thing to tell of, in the order it happened.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
-    /// In nanoseconds since the trace started.
+    /// In nanoseconds since the process's first trace started.
     pub at: i64,
 
     /// `None` for what's about no connection.
@@ -140,21 +206,20 @@ struct Calls {
     /// Whether some connection's schemas aren't in the package.
     unnamed: bool,
 
-    connections: HashMap<ConnectionId, Connection>,
+    /// By the trace they're in, too: a program with two versions of the runtime in it
+    /// has two connections with the same number.
+    connections: HashMap<(usize, ConnectionId), Connection>,
     rows: BTreeMap<(Rc<Name>, Side), Counted>,
 
-    /// Whether the trace has a clock.
-    timed: bool,
-
-    /// The time now, by the trace's clock.
+    /// The time now, by the traces' clocks.
     clock: Now,
 
     /// When the first record that was read is from, and the last.
     since: Option<i64>,
     last: Option<i64>,
 
-    /// The sections that can't be read any more.
-    unreadable: HashSet<usize>,
+    /// The sections that can't be read any more, each with its trace.
+    unreadable: HashSet<(usize, usize)>,
 }
 
 #[derive(Default)]
@@ -193,6 +258,21 @@ struct Now {
 }
 
 impl Now {
+    /// An estimate, for a trace that started then.
+    fn since(started_unix: u64) -> Self {
+        let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
+        let since_1970 = since_1970.map_or(0, |since| since.as_nanos() as u64);
+        let told = match started_unix {
+            0 => 0,
+            started => i64::try_from(since_1970.saturating_sub(started)).unwrap_or(0),
+        };
+        Self {
+            told,
+            at: Instant::now(),
+            exact: false,
+        }
+    }
+
     fn get(&self) -> i64 {
         let passed = i64::try_from(self.at.elapsed().as_nanos()).unwrap_or(i64::MAX);
         self.told.saturating_add(passed)
@@ -200,25 +280,17 @@ impl Now {
 }
 
 impl Watch {
-    /// Watches from the oldest record that's still there.
-    pub fn new<S: Source>(region: &Region<S>, names: Rc<RefCell<Names>>) -> Self {
-        let header = region.header();
-        let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
-        let since_1970 = since_1970.map_or(0, |since| since.as_nanos() as u64);
-        let told = match header.started_unix {
-            0 => 0,
-            started => i64::try_from(since_1970.saturating_sub(started)).unwrap_or(0),
-        };
+    pub fn new(names: Rc<RefCell<Names>>) -> Self {
         Self {
-            followers: region.follow(),
+            start: None,
+            traces: 0,
             calls: Calls {
                 names,
                 unnamed: false,
                 connections: HashMap::new(),
                 rows: BTreeMap::new(),
-                timed: header.since_start(header.started).is_some(),
                 clock: Now {
-                    told,
+                    told: 0,
                     at: Instant::now(),
                     exact: false,
                 },
@@ -229,45 +301,55 @@ impl Watch {
         }
     }
 
-    /// What was recorded since the last time.
-    pub fn read<S: Source>(&mut self, region: &Region<S>) -> Vec<Event> {
+    /// Takes one more trace of the process, to be read from the oldest record that's
+    /// still there.
+    pub fn follow<S: Source>(&mut self, region: &Region<S>) -> Reader {
         let header = region.header();
-        let calls = &mut self.calls;
-        let now = calls.clock.get();
+        let later = match &self.start {
+            Some(first) => first.until(&header),
+            None => {
+                self.start = Some(Start::of(&header));
+                self.calls.clock = Now::since(header.started_unix);
+                0
+            }
+        };
+        let trace = self.traces;
+        self.traces += 1;
+        Reader {
+            trace,
+            followers: region.follow(),
+            later,
+            timed: header.since_start(header.started).is_some(),
+        }
+    }
+
+    /// Lets go of a trace that nothing more comes from. What it added up to stays.
+    pub fn close(&mut self, reader: &Reader) {
+        let connections = &mut self.calls.connections;
+        connections.retain(|(trace, _), _| *trace != reader.trace);
+    }
+
+    /// What was recorded in `traces`, all that the process has, since the last time.
+    pub fn read<'t, S: Source + 't>(
+        &mut self,
+        traces: impl IntoIterator<Item = (&'t Region<S>, &'t mut Reader)>,
+    ) -> Vec<Event> {
+        let now = self.calls.clock.get();
         let mut events = Vec::new();
         let mut newest = None;
-
-        let sections = region.sections().zip(&mut self.followers).enumerate();
-        for (index, (section, follower)) in sections {
-            let batch = follower.read(region);
-            // Without a clock, a record is from when it's read.
-            let at = |record: &Record<'_>| header.since_start(record.time).unwrap_or(now);
-            if batch.lost > 0 {
-                calls.forget(index);
-                events.push(Event {
-                    at: batch.records().next().as_ref().map_or(now, at),
-                    connection: None,
-                    kind: EventKind::Missed { bytes: batch.lost },
-                });
-            }
-            for record in batch.records() {
-                let at = at(&record);
-                newest = newest.max(Some(at));
-                calls.record(index, &section, &record, at, &mut events);
-            }
-            if batch.gave_up && calls.unreadable.insert(index) {
-                events.push(Event {
-                    at: now,
-                    connection: None,
-                    kind: EventKind::Unreadable,
-                });
-            }
+        for (region, reader) in traces {
+            newest = newest.max(self.calls.take(region, reader, now, &mut events));
         }
-
-        calls.tell(newest);
+        self.calls.tell(newest);
         // Each section's are in order already.
         events.sort_by_key(|event| event.at);
         events
+    }
+
+    /// When the first trace started, in nanoseconds since 1970: what an event's time
+    /// counts from. Zero when unknown.
+    pub fn started(&self) -> u64 {
+        self.start.as_ref().map_or(0, |start| start.unix)
     }
 
     /// What each call adds up to. `ended` when the process did, and nothing
@@ -311,9 +393,56 @@ pub fn open_connections<S: Source>(region: &Region<S>) -> usize {
 }
 
 impl Calls {
+    /// Takes what's new in one trace. When its newest record is from.
+    fn take<S: Source>(
+        &mut self,
+        region: &Region<S>,
+        reader: &mut Reader,
+        now: i64,
+        events: &mut Vec<Event>,
+    ) -> Option<i64> {
+        let header = region.header();
+        let mut newest = None;
+        let sections = region.sections().zip(&mut reader.followers).enumerate();
+        for (index, (section, follower)) in sections {
+            let place = Place {
+                trace: reader.trace,
+                section: index,
+                timed: reader.timed,
+            };
+            let batch = follower.read(region);
+            // Without a clock, a record is from when it's read.
+            let at = |record: &Record<'_>| {
+                let since = header.since_start(record.time);
+                since.map_or(now, |since| since.saturating_add(reader.later))
+            };
+            if batch.lost > 0 {
+                self.forget(place);
+                events.push(Event {
+                    at: batch.records().next().as_ref().map_or(now, at),
+                    connection: None,
+                    kind: EventKind::Missed { bytes: batch.lost },
+                });
+            }
+            for record in batch.records() {
+                let at = at(&record);
+                newest = newest.max(Some(at));
+                self.record(place, &section, &record, at, events);
+            }
+            if batch.gave_up && self.unreadable.insert((place.trace, place.section)) {
+                events.push(Event {
+                    at: now,
+                    connection: None,
+                    kind: EventKind::Unreadable,
+                });
+            }
+        }
+        newest
+    }
+
     fn record<S: Source>(
         &mut self,
-        index: usize,
+        place: Place,
         section: &Section<'_, S>,
         record: &Record<'_>,
         at: i64,
@@ -322,19 +451,20 @@ impl Calls {
         let Some(id) = record.connection else {
             return;
         };
+        let this = (place.trace, id);
         self.since = Some(self.since.map_or(at, |since| since.min(at)));
         if let Kind::Opened(opened) = &record.kind {
-            self.describe(id, index, Some(opened.ir_hash));
+            self.describe(id, place, Some(opened.ir_hash));
             return;
         }
-        if !self.connections.contains_key(&id) {
-            self.describe_all(index, section);
+        if !self.connections.contains_key(&this) {
+            self.describe_all(place, section);
         }
-        let connection = self.connections.entry(id).or_insert_with(|| {
+        let connection = self.connections.entry(this).or_insert_with(|| {
             // There was no room to say what it speaks.
             self.unnamed = true;
             Connection {
-                section: index,
+                section: place.section,
                 ..Connection::default()
             }
         });
@@ -439,7 +569,7 @@ impl Calls {
             }
             Kind::Ended => {
                 push(EventKind::Ended);
-                self.connections.remove(&id);
+                self.connections.remove(&this);
                 None
             }
             _ => None,
@@ -453,7 +583,7 @@ impl Calls {
             Some(open) => (open.name, Some(open.at)),
             None => (Name::NotSeen.into(), None),
         };
-        let took = began.filter(|_| self.timed && !one_way);
+        let took = began.filter(|_| place.timed && !one_way);
         let took = took.map(|began| Duration::from_nanos(at.saturating_sub(began).max(0) as u64));
 
         let counted = self.rows.entry((name.clone(), side)).or_default();
@@ -473,32 +603,33 @@ impl Calls {
     }
 
     /// Notes what the connections in a section speak.
-    fn describe_all<S: Source>(&mut self, index: usize, section: &Section<'_, S>) {
+    fn describe_all<S: Source>(&mut self, place: Place, section: &Section<'_, S>) {
         for slot in section.slots() {
             for record in slot.records() {
                 let (Some(id), Kind::Opened(opened)) = (record.connection, &record.kind) else {
                     continue;
                 };
-                if !self.connections.contains_key(&id) {
-                    self.describe(id, index, Some(opened.ir_hash));
+                if !self.connections.contains_key(&(place.trace, id)) {
+                    self.describe(id, place, Some(opened.ir_hash));
                 }
             }
         }
     }
 
-    fn describe(&mut self, id: ConnectionId, section: usize, ir_hash: Option<u64>) {
+    fn describe(&mut self, id: ConnectionId, place: Place, ir_hash: Option<u64>) {
         let schemas = ir_hash.and_then(|hash| self.names.borrow_mut().find(hash));
         self.unnamed |= schemas.is_none();
-        let connection = self.connections.entry(id).or_default();
-        connection.section = section;
+        let connection = self.connections.entry((place.trace, id)).or_default();
+        connection.section = place.section;
         connection.schemas = schemas;
     }
 
     /// Forgets the calls whose end may be among what was missed.
-    fn forget(&mut self, section: usize) {
-        let connections = self.connections.values_mut();
-        for connection in connections.filter(|c| c.section == section) {
-            connection.open.clear();
+    fn forget(&mut self, place: Place) {
+        for ((trace, _), connection) in &mut self.connections {
+            if (*trace, connection.section) == (place.trace, place.section) {
+                connection.open.clear();
+            }
         }
     }
 
@@ -626,11 +757,12 @@ mod tests {
             |observation: Observation<'_>| recording.observe(ConnectionId(1), &observation);
 
         let region = Region::new(&memory[..]).unwrap();
-        let mut watch = Watch::new(&region, Rc::default());
+        let mut watch = Watch::new(Rc::default());
+        let mut reader = watch.follow(&region);
         first(&mut observe);
-        let one = watch.read(&region);
+        let one = watch.read([(&region, &mut reader)]);
         then(&mut observe);
-        let two = watch.read(&region);
+        let two = watch.read([(&region, &mut reader)]);
         (one, two, watch.rows(false))
     }
 
@@ -714,5 +846,91 @@ mod tests {
         let why = "there's no protocol 9 function 3 here";
         assert_eq!(call.outcome, Outcome::Failed(why.into()));
         assert_eq!(call.took, None, "the trace has no clock");
+    }
+
+    /// Each has the same connection's number, and the same request's.
+    #[test]
+    fn a_process_s_traces_are_read_as_one() {
+        use std::sync::atomic::Ordering::Relaxed;
+
+        // One clock, which the second trace started 4 us after the first by.
+        let clock = AtomicU64::new(0);
+        let headers = [1_000, 5_000].map(|started| Header {
+            clock: Clock::Monotonic,
+            ticks_per_second: 1_000_000_000,
+            started,
+            started_unix: 1_700_000_000_000_000_000,
+            ..HEADER
+        });
+        let memories = headers.map(|header| {
+            let words = LAYOUT.words(&header).unwrap();
+            let memory: Arc<[AtomicU64]> = (0..words).map(|_| AtomicU64::new(0)).collect();
+            memory
+        });
+        let recorders: Vec<_> = headers
+            .iter()
+            .zip(&memories)
+            .map(|(header, memory)| {
+                let written = Written::new(memory.clone(), header, LAYOUT).unwrap();
+                let now = |section| Recorder::new(section, || clock.load(Relaxed));
+                Recorders::new(&written, now).unwrap()
+            })
+            .collect();
+        let mut recordings = recorders.iter().map(Recorders::recording);
+        let mut recordings: [_; 2] = std::array::from_fn(|_| recordings.next().unwrap());
+        let steps = [
+            (0, 2_000, sent(1)),
+            (1, 6_000, sent(1)),
+            (0, 7_000, replied(1)),
+            (1, 9_000, replied(1)),
+            (0, 9_500, sent(2)),
+        ];
+        for (which, at, observation) in steps {
+            clock.store(at, Relaxed);
+            recordings[which].observe(ConnectionId(1), &observation);
+        }
+
+        let regions = memories.each_ref().map(|m| Region::new(&m[..]).unwrap());
+        let mut watch = Watch::new(Rc::default());
+        let mut readers = regions.each_ref().map(|region| watch.follow(region));
+        let events = watch.read(regions.iter().zip(&mut readers));
+        let calls: Vec<_> = events
+            .iter()
+            .map(|event| match &event.kind {
+                EventKind::Call(call) => (event.at, call.took.unwrap().as_nanos()),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(calls, [(6_000, 5_000), (8_000, 3_000)]);
+        assert_eq!(watch.rows(true).len(), 1, "they're the same call");
+
+        // What's left of the first one goes, and nothing else.
+        assert_eq!(watch.calls.connections.len(), 2);
+        watch.close(&readers[0]);
+        assert_eq!(watch.calls.connections.len(), 1);
+    }
+
+    /// The time of day is what two clocks have in common.
+    #[test]
+    fn traces_with_other_clocks_are_put_in_order_by_the_time_of_day() {
+        let of = |clock, ticks_per_second, started, started_unix| comline_trace::Header {
+            region: true,
+            payloads: false,
+            process: 1,
+            clock,
+            clock_id: [0; 16],
+            ticks_per_second,
+            started,
+            started_unix,
+            runtime: "test",
+            runtime_version: "0",
+            program: None,
+        };
+        let (monotonic, cpu) = (comline_trace::Clock::Monotonic, comline_trace::Clock::Cpu);
+        let first = Start::of(&of(monotonic, 1_000_000_000, 500, 10_000));
+        assert_eq!(first.until(&of(monotonic, 1_000_000_000, 800, 99_000)), 300);
+        assert_eq!(first.until(&of(cpu, 3_000_000_000, 800, 12_000)), 2_000);
+        assert_eq!(first.until(&of(cpu, 3_000_000_000, 800, 7_000)), -3_000);
+        assert_eq!(first.until(&of(cpu, 3_000_000_000, 800, 0)), 0, "unknown");
     }
 }
