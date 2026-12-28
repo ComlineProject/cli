@@ -8,6 +8,8 @@ mod external;
 mod history;
 mod offer;
 mod release;
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+mod trace;
 mod trust;
 mod ui;
 mod watch;
@@ -378,6 +380,7 @@ fn run(cli: Cli) -> Result<()> {
             timeout,
             json,
         ),
+        Commands::Trace { command } => commands::trace::run(&work_dir, config, command),
         Commands::Completions { shell } => commands::completions::run(shell),
         Commands::Targets { features, json } => commands::targets::run(features, json),
     }

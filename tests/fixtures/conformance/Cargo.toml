@@ -12,5 +12,5 @@ publish = false
 [dependencies]
 # The runtime rev the CLI pins `comline-runtime-conformance` at, so the
 # reference answers as the vectors the CLI reads were blessed.
-comline-reference = { git = "https://github.com/ComlineProject/runtime", rev = "6a1273b7646c942f358cad992332b7e12a6d69fc" }
+comline-reference = { git = "https://github.com/ComlineProject/runtime", rev = "20b3241ff4d631a5c9bb3eab2bed6c7aacd3cf30" }
 serde_json = "1.0"

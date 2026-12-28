@@ -172,10 +172,10 @@ fn rejects_an_unconfigured_target() {
         ));
 }
 
-/// Files among the sources are told apart by their generator's extension, so
-/// without it they stay, and the run says so.
+/// Files in a root another target shares are told apart by their generator's
+/// extension, so without it they stay, and the run says so.
 #[test]
-fn files_among_the_sources_stay_without_their_generator() {
+fn files_in_a_shared_root_stay_without_their_generator() {
     let temp = tempfile::tempdir().unwrap();
     let project = fixture_project(temp.path());
     let clean = || {
@@ -184,9 +184,15 @@ fn files_among_the_sources_stay_without_their_generator() {
         command.args(["generation", "clean", "--target", "rust"]);
         command
     };
+    // Both languages' output is under `generated/`.
+    let config = project.join("config.idp");
+    let idp = std::fs::read_to_string(&config).unwrap();
     std::fs::write(
-        project.join("comline.toml"),
-        "[generate]\nout = \".\"\n[[generate.target]]\nlanguage = \"rust\"\n",
+        &config,
+        idp.replace(
+            "rust#1.85.0 = {}",
+            "rust#1.85.0 = {}\n        typescript#5.0 = {}",
+        ),
     )
     .unwrap();
     comline_cmd()

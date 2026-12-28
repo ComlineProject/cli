@@ -47,6 +47,7 @@ use comline_codegen::protocol::{
     self, Description, FileOut, RenderOptions, RenderRequest, SiteVersion, VersionKind,
 };
 use comline_codegen::Registry;
+use comline_codegen_pipeline::output;
 use comline_core::doc::{self, ChangelogSpan, DocModel, FrozenDocs, DOC_MODEL_VERSION};
 use comline_core::package::build::cas::objects::{Commit, Tree};
 use comline_core::package::build::cas::refs;
@@ -225,6 +226,7 @@ pub fn run(work_dir: &Path, config: Option<&Path>, flags: Flags) -> Result<()> {
     history::ensure_readable(work_dir)?;
     let cfg = located.toml.doc;
     let (out, formats) = out_and_formats(&located.dir, &cfg, &flags)?;
+    output::check_doc(&out, &located.dir, work_dir)?;
     let changelog_from = flags.changelog_from.or(cfg.changelog_from.clone());
     let renderers = Renderers::new(&located.dir, &cfg, &formats, &flags.allow_unsafe)?;
 

@@ -31,7 +31,7 @@ use std::time::Duration;
 use comline_core::package::config::idl::grammar::{Congregation, Key, Value};
 use comline_core::package::config::ir::frozen::FrozenUnit;
 use comline_runtime_conformance::runner::{
-    self, judge, parse_reply, questions, Corpus, FactProof, Request, OPS_PROTOCOL,
+    self, judge, parse_reply, questions, Corpus, FactProof, OPS_PROTOCOL,
 };
 use comline_runtime_conformance::{Answer, Case, Outcome, Profile};
 use miette::{miette, IntoDiagnostic, Result};

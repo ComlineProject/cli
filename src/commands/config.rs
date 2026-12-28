@@ -17,6 +17,7 @@ use comline_codegen::targets::{self, default_generator, Proven};
 use comline_codegen::Mode;
 use comline_codegen_pipeline::linking::{absolute, plain, relative};
 use comline_codegen_pipeline::locate::Located;
+use comline_codegen_pipeline::output;
 use comline_core::package::config::is_package_path;
 use comline_core::package::deps;
 use miette::{miette, IntoDiagnostic, Result, WrapErr};
@@ -246,6 +247,9 @@ fn consumer_toml(package: &str) -> String {
         .split_once("#\n# [generate]")
         .expect("the default comline.toml has a [generate] section");
     let schema = header.lines().next().unwrap_or_default();
+    // A package's `src` is for its schemas. A consumer's has none, and is often
+    // where its code has to be.
+    let settings = settings.replace("out = \"bindings\"", "out = \"src/generated\"");
     format!(
         "{schema}
 # comline.toml — generates the package named below into this directory:
@@ -293,6 +297,9 @@ pub fn show(work_dir: &Path, config: Option<&Path>) -> Result<()> {
             for Shown { target: t, proven } in &targets {
                 ui::group(format!("target {}#{}", t.language, t.lang_version));
                 ui::detail(format!("out: {}", ui::shown_path(&located.dir, &t.out)));
+                if let Err(e) = output::check(t, &located.dir, &located.package) {
+                    ui::warn(format!("{e}"));
+                }
                 match t.mode {
                     Mode::Code => {
                         ui::detail("mode: code");
@@ -325,7 +332,8 @@ pub fn show(work_dir: &Path, config: Option<&Path>) -> Result<()> {
 
 /// `comline config check`: the `comline.toml` a run here reads parses, its
 /// package exists and compiles, and every target and `[doc]` resolve
-/// against it. `package check` validates the package itself.
+/// against it, each to somewhere it may write. `package check` validates the
+/// package itself.
 pub fn check(work_dir: &Path, config: Option<&Path>) -> Result<()> {
     let located = locate(work_dir, config)?;
     ui::step(match &located.file {
@@ -335,12 +343,16 @@ pub fn check(work_dir: &Path, config: Option<&Path>) -> Result<()> {
             ui::from_here(&located.package)
         ),
     });
-    match targets(&located) {
-        (Some(_), _) => {}
+    let targets = match targets(&located) {
+        (Some(targets), _) => targets,
         (None, Some(e)) => return Err(e),
         (None, None) => unreachable!("targets returns one of the two"),
+    };
+    for Shown { target, .. } in &targets {
+        output::check(target, &located.dir, &located.package)?;
     }
-    doc::out_and_formats(&located.dir, &located.toml.doc, &doc::Flags::default())?;
+    let (out, _) = doc::out_and_formats(&located.dir, &located.toml.doc, &doc::Flags::default())?;
+    output::check_doc(&out, &located.dir, &located.package)?;
     ui::success("Config is valid");
     Ok(())
 }
@@ -520,6 +532,11 @@ mod tests {
         assert!(written.starts_with("#:schema "), "{written}");
         assert!(written.contains("\npackage = \"../api\"\n"), "{written}");
         assert!(written.contains("\n# [generate]\n"), "{written}");
+        assert!(
+            written.contains("\n# out = \"src/generated\"\n"),
+            "{written}"
+        );
+        assert!(!new::COMLINE_TOML.contains("src/generated"));
         let parsed = gen_config::ComlineToml::parse(&written).unwrap();
         assert_eq!(parsed.package.unwrap().path(), Some("../api"));
     }

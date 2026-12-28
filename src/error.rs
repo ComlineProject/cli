@@ -12,7 +12,9 @@
 //!
 //! `comline store migrate --check` has codes of its own, since it reports
 //! rather than fails (see [`CliError::Exit`]): 0 nothing to migrate, 2 a
-//! migration would run, 3 it would be refused.
+//! migration would run, 3 it would be refused. `comline trace run` ends with the code
+//! of the command it runs, and as shells do when there's none: 128 and the signal that
+//! killed it, 127 when it isn't there, 126 when it can't be started.
 
 use std::path::PathBuf;
 
@@ -102,7 +104,8 @@ pub enum CliError {
     StoreRefused(MigrateError),
 
     /// Not a failure to print: the exit code `comline store migrate --check`
-    /// reports (what it found was already printed).
+    /// reports (what it found was already printed), or that of the command
+    /// `comline trace run` ran.
     #[error("exit {0}")]
     Exit(i32),
 
@@ -159,6 +162,55 @@ pub enum CliError {
         version: String,
         repository: String,
     },
+
+    /// `comline trace watch <process>` for one that has no trace.
+    #[error("process {process} has no trace to follow")]
+    #[diagnostic(help("{others}"))]
+    #[cfg_attr(
+        not(all(target_os = "linux", target_pointer_width = "64")),
+        allow(dead_code)
+    )]
+    NoTrace { process: u32, others: String },
+
+    /// The command of `comline trace run`.
+    #[error("failed to start `{command}`: {error}")]
+    #[cfg_attr(
+        not(all(target_os = "linux", target_pointer_width = "64")),
+        allow(dead_code)
+    )]
+    NotStarted {
+        command: String,
+        error: std::io::Error,
+    },
+
+    /// `comline trace watch` when it could follow several.
+    #[error("several processes can be followed: say which, by its id")]
+    #[diagnostic(help("{processes}"))]
+    #[cfg_attr(
+        not(all(target_os = "linux", target_pointer_width = "64")),
+        allow(dead_code)
+    )]
+    SeveralTraces { processes: String },
+
+    /// `comline trace watch` where processes have nowhere to put a trace.
+    #[error("this user has no runtime directory, where processes share their traces")]
+    #[diagnostic(help(
+        "`XDG_RUNTIME_DIR` names it. A login session sets it; `su` and some containers \
+         don't. `--directory` names another place"
+    ))]
+    #[cfg_attr(
+        not(all(target_os = "linux", target_pointer_width = "64")),
+        allow(dead_code)
+    )]
+    NoRuntimeDirectory,
+
+    /// `comline trace watch` on a system it wasn't built for.
+    #[error("following a process works on 64-bit Linux only, for now")]
+    #[cfg_attr(
+        all(target_os = "linux", target_pointer_width = "64"),
+        allow(dead_code)
+    )]
+    TraceUnsupported,
 
     /// A component that isn't Comline's own or the user's, not trusted yet.
     #[error("`{name}` {version} is unsafe: nobody has trusted it on this machine")]
@@ -247,6 +299,14 @@ pub fn exit_code_for(report: &miette::Report) -> i32 {
         Some(CliError::ComponentUnsafe { .. }) => EXIT_PRECONDITION,
         Some(CliError::ComponentMissing { .. }) => EXIT_PRECONDITION,
         Some(CliError::PathNotTrusted { .. }) => EXIT_PRECONDITION,
+        Some(CliError::NoTrace { .. }) => EXIT_PRECONDITION,
+        Some(CliError::NotStarted { error, .. }) => match error.kind() {
+            std::io::ErrorKind::NotFound => 127,
+            _ => 126,
+        },
+        Some(CliError::SeveralTraces { .. }) => EXIT_PRECONDITION,
+        Some(CliError::NoRuntimeDirectory) => EXIT_PRECONDITION,
+        Some(CliError::TraceUnsupported) => EXIT_PRECONDITION,
         None => EXIT_FAILURE,
     }
 }

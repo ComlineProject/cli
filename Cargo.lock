@@ -370,7 +370,11 @@ dependencies = [
  "comline-doc-html",
  "comline-doc-markdown",
  "comline-formatter",
+ "comline-runtime",
  "comline-runtime-conformance",
+ "comline-runtime-extra-std",
+ "comline-trace",
+ "console",
  "expectrl",
  "eyre",
  "flate2",
@@ -399,17 +403,17 @@ dependencies = [
 [[package]]
 name = "comline-catalog"
 version = "0.11.0"
-source = "git+https://github.com/ComlineProject/specification?rev=a9f9485169d90eca1a18c5ba62e5697612ef8926#a9f9485169d90eca1a18c5ba62e5697612ef8926"
+source = "git+https://github.com/ComlineProject/runtime?rev=14778fec2b82c2af17c8ec976798ac33b48316dd#14778fec2b82c2af17c8ec976798ac33b48316dd"
 
 [[package]]
 name = "comline-catalog"
 version = "0.11.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=f54da6a6c84d82278e38ffcddb38e98b7fb59804#f54da6a6c84d82278e38ffcddb38e98b7fb59804"
+source = "git+https://github.com/ComlineProject/specification?rev=a9f9485169d90eca1a18c5ba62e5697612ef8926#a9f9485169d90eca1a18c5ba62e5697612ef8926"
 
 [[package]]
 name = "comline-codegen"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195#1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195"
+source = "git+https://github.com/ComlineProject/generation?rev=635167eb40823b8ef49e8ab314acdb9874bb26d3#635167eb40823b8ef49e8ab314acdb9874bb26d3"
 dependencies = [
  "blake3",
  "comline-core",
@@ -425,7 +429,7 @@ dependencies = [
 [[package]]
 name = "comline-codegen-pipeline"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195#1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195"
+source = "git+https://github.com/ComlineProject/generation?rev=635167eb40823b8ef49e8ab314acdb9874bb26d3#635167eb40823b8ef49e8ab314acdb9874bb26d3"
 dependencies = [
  "comline-codegen",
  "comline-core",
@@ -438,7 +442,7 @@ dependencies = [
 [[package]]
 name = "comline-components"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195#1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195"
+source = "git+https://github.com/ComlineProject/generation?rev=635167eb40823b8ef49e8ab314acdb9874bb26d3#635167eb40823b8ef49e8ab314acdb9874bb26d3"
 dependencies = [
  "blake3",
  "comline-codegen",
@@ -480,7 +484,7 @@ source = "git+https://github.com/ComlineProject/core?rev=17fd6237f08f20ae691b93a
 [[package]]
 name = "comline-doc-html"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195#1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195"
+source = "git+https://github.com/ComlineProject/generation?rev=635167eb40823b8ef49e8ab314acdb9874bb26d3#635167eb40823b8ef49e8ab314acdb9874bb26d3"
 dependencies = [
  "comline-codegen",
  "eyre",
@@ -491,7 +495,7 @@ dependencies = [
 [[package]]
 name = "comline-doc-markdown"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195#1857fa0f7d5c14d9c7837d964cd03f5fbd7fd195"
+source = "git+https://github.com/ComlineProject/generation?rev=635167eb40823b8ef49e8ab314acdb9874bb26d3#635167eb40823b8ef49e8ab314acdb9874bb26d3"
 dependencies = [
  "comline-codegen",
  "eyre",
@@ -502,7 +506,7 @@ dependencies = [
 [[package]]
 name = "comline-formatter"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/formatter?rev=e09ab8b63cd4c7a2048fde0451c83c234de3c6e3#e09ab8b63cd4c7a2048fde0451c83c234de3c6e3"
+source = "git+https://github.com/ComlineProject/formatter?rev=fd12ca32743434d475579a99d99872a7560cd1ea#fd12ca32743434d475579a99d99872a7560cd1ea"
 dependencies = [
  "comline-core",
  "kdl",
@@ -523,9 +527,10 @@ dependencies = [
 [[package]]
 name = "comline-runtime"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=f54da6a6c84d82278e38ffcddb38e98b7fb59804#f54da6a6c84d82278e38ffcddb38e98b7fb59804"
+source = "git+https://github.com/ComlineProject/runtime?rev=14778fec2b82c2af17c8ec976798ac33b48316dd#14778fec2b82c2af17c8ec976798ac33b48316dd"
 dependencies = [
  "bytemuck",
+ "portable-atomic",
  "rmp",
  "rmp-serde",
  "serde",
@@ -535,13 +540,30 @@ dependencies = [
 [[package]]
 name = "comline-runtime-conformance"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/runtime?rev=f54da6a6c84d82278e38ffcddb38e98b7fb59804#f54da6a6c84d82278e38ffcddb38e98b7fb59804"
+source = "git+https://github.com/ComlineProject/runtime?rev=14778fec2b82c2af17c8ec976798ac33b48316dd#14778fec2b82c2af17c8ec976798ac33b48316dd"
 dependencies = [
- "comline-catalog 0.11.0 (git+https://github.com/ComlineProject/runtime?rev=f54da6a6c84d82278e38ffcddb38e98b7fb59804)",
+ "comline-catalog 0.11.0 (git+https://github.com/ComlineProject/runtime?rev=14778fec2b82c2af17c8ec976798ac33b48316dd)",
  "comline-runtime",
- "langsframew-runner",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "comline-runtime-extra-std"
+version = "0.1.0"
+source = "git+https://github.com/ComlineProject/runtime?rev=14778fec2b82c2af17c8ec976798ac33b48316dd#14778fec2b82c2af17c8ec976798ac33b48316dd"
+dependencies = [
+ "comline-runtime",
+ "rustix",
+]
+
+[[package]]
+name = "comline-trace"
+version = "0.1.0"
+source = "git+https://github.com/ComlineProject/runtime?rev=14778fec2b82c2af17c8ec976798ac33b48316dd#14778fec2b82c2af17c8ec976798ac33b48316dd"
+dependencies = [
+ "comline-runtime",
+ "rustix",
 ]
 
 [[package]]
@@ -1121,15 +1143,6 @@ checksum = "07293a4e297ac234359b510362495713f75ea345d5307140414f20c69ffeb087"
 dependencies = [
  "bitflags 2.13.1",
  "libc",
-]
-
-[[package]]
-name = "langsframew-runner"
-version = "0.7.0"
-source = "git+https://github.com/Kinflou/langsframew?tag=v0.7.0#2637d7d2365be4631e1484ae30772f10634b81e9"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]

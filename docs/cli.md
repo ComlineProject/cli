@@ -28,6 +28,10 @@ This is the long-form reference. For a two-minute tour see the
   - [`doc`](#comline-doc)
   - [`inspect`](#comline-inspect)
   - [`conformance`](#comline-conformance)
+  - [`trace run`](#comline-trace-run)
+  - [`trace watch`](#comline-trace-watch)
+  - [`trace serve`](#comline-trace-serve)
+  - [`trace dashboard`](#comline-trace-dashboard)
   - [`completions`](#comline-completions)
 - [Global flags](#global-flags)
 - [Output and exit codes](#output-and-exit-codes)
@@ -781,8 +785,15 @@ package_versions = "latest"                               # latest | all | ["0.3
 # optional, one per target you want to pin or override:
 [[generate.target]]
 language = "rust"
-out      = "src/generated"
+out      = "bindings"
 ```
+
+`out` is for generated code only: `generation` overwrites files in it, and
+`generation clean` removes it whole. It can't be a `.comline/` directory or the
+package's `src/`, or any directory inside either, nor the project's own
+directory or one above it. In a consumer's `comline.toml`, `src/generated` is
+fine: there are no schemas in its `src/`. `layout` can't leave `out`, with `..`
+or a leading `/`.
 
 `comline.toml` is committed, consumer-owned, and never frozen. With no
 `comline.toml` (or an all-commented one), the defaults above apply. Layout
@@ -911,8 +922,9 @@ source schema to the file written for it (`--plain` uses `->`).
 comline generation clean [--dry-run] [--target <lang>]
 ```
 
-Remove what `generation` wrote — the whole output root when it is a dedicated
-directory (e.g. `generated/`), otherwise just the individual generated files.
+Remove what `generation` wrote: the whole output root (e.g. `generated/`), with
+anything else that's in it. An `out` that `generation` refuses is refused here
+too.
 Resolved the same way `generation` resolves output (`comline.toml` `[generate]`,
 else `config.idp`'s declared languages).
 
@@ -920,8 +932,9 @@ Does **not** touch `.comline/`. Generated code is regenerable; the version
 history is not — [`comline store reset`](#comline-store) starts a new one.
 
 - `--dry-run` — list what would be removed without deleting anything.
-- `--target <lang>`, `-t` — only remove that language's output; a language no
-  target matches is an error, as it is for `generation --target`.
+- `--target <lang>`, `-t` — only remove that language's output, and only its own
+  files from a root another language writes to; a language no target matches is
+  an error, as it is for `generation --target`.
 
 Needs the package to compile to know what `generation` would have written; if it
 does not, there is nothing to clean.
@@ -1232,6 +1245,201 @@ comline conformance --impl ./target/release/acme-lines-conformance
 comline conformance --impl comline-reference --corpus ../specification --wire comline.packed@1
 ```
 
+### `comline trace run`
+
+```
+comline trace run [--directory <dir>] -- <command>...
+```
+
+Run a command, and show what [`trace watch`](#comline-trace-watch) shows of it, from
+the first call on. 64-bit Linux only, for now.
+
+The program has to record. A debug build does by itself, and a release build needs a
+line of code (see [`trace watch`](#comline-trace-watch)). `comline` sets `COMLINE_TRACE`
+to a directory of this run's own, so whatever records there was started by the command.
+That's why `cargo run` and scripts work.
+
+- **On a terminal,** the calls are drawn below what the command prints, which scrolls
+  by above them. For that, its output goes through a pipe: the program doesn't see a
+  terminal, and many then drop their colors.
+- **With `--plain`, or when stderr isn't a terminal,** the command keeps this one's
+  output, and each call is a line.
+- **What `comline` prints goes to stderr,** so stdout is the command's alone and can be
+  piped on.
+- **It ends with the command,** and with its exit code. Ctrl-C reaches the command, and
+  so does a signal that's sent to `comline`.
+- **One process is shown at a time,** with all its traces: the first that records, and
+  when it ends, the next. Others that record meanwhile are named, with the command that
+  shows them.
+- **A crash can be looked at afterwards.** If the command fails, and nobody stopped it,
+  the traces of processes that ended without closing theirs stay, and it says how to
+  show them. The newest three runs with such traces are kept.
+
+`--directory <dir>` makes the run's directory in `<dir>` and not in
+`$XDG_RUNTIME_DIR/comline/trace/`. It should be on a filesystem in memory, such as
+`/dev/shm`.
+
+```bash
+comline trace run -- cargo run
+comline --path ../api trace run -- ./server --port 8080
+comline --plain trace run -- ./client 2> calls.log
+```
+
+Exits with the command's code, or 128 and the signal's number when it was killed.
+`127` when there's no such command, `126` when it can't be started, and `2` on other
+systems.
+
+### `comline trace watch`
+
+```
+comline trace watch [<process>] [--directory <dir>]
+```
+
+Show what a process does on its Comline connections while it runs: each call as it
+happens, how often each is made, how long it takes and what fails. 64-bit Linux
+only, for now.
+
+The process has to record, which a Rust program does when it's started with
+`COMLINE_TRACE=1`:
+
+- **In a debug build, by itself.** Its code has to be generated by `comline/rust` 0.3.0
+  or later. A connection that's given another observer doesn't record.
+- **In a release build, on each connection that's given `FromEnv`,** which costs next to
+  nothing when nobody asks for a trace:
+
+  ```rust
+  use comline_runtime::observe::FromEnv;
+
+  builder(transport).observer(FromEnv::new())
+  ```
+
+  With an observer of its own, a connection can have both: `.observer((mine, FromEnv::new()))`.
+
+It only writes to memory that it shares, under `$XDG_RUNTIME_DIR/comline/trace/`.
+Everything else happens in `comline`, so watching doesn't slow it down.
+
+A program goes by its executable's file name. Where that says little, as `server`
+does, `COMLINE_TRACE_NAME=shop` gives it another.
+
+```
+shop-server · process 4242 · running · 3 connections
+
+  CALL                      RATE      p50      p99  ERRORS  FAILED
+  Orders.place  served    120 /s   310 us   2.1 ms       0       0
+  Orders.find   served     48 /s    90 us   400 us       0       2
+  rates and times are of the last 10 seconds
+
+  12:04:31.207  #3    served  Orders.find       request 42     94 us  ok
+  12:04:31.209  #1    served  Orders.place      request 43    1.9 ms  its handler panicked
+```
+
+- **`sent` or `served`** says whether the process made the call or answered it. A
+  call's time is until its reply arrived, or until it was handled.
+- **ERRORS** counts the errors a schema declares, **FAILED** everything else that
+  went wrong. Both count from when the watching started, and from what was still
+  there of the time before.
+- **`#3`** is the connection, by the process's own number for it.
+
+Which process:
+
+- With no `<process>`, the one that records, or the first to start. When it ends,
+  `comline` waits for the same program to start again, so it can stay open while you
+  rebuild. Ctrl-C stops it.
+- With an id, that process, until it ends. A process that was killed leaves its
+  trace, and its id shows the last of what it recorded. Newer processes remove all
+  but the three newest of those of each program.
+- `--directory <dir>`: a process that records there, and not in the usual place. A
+  system service has no runtime directory, so it's given one: with
+  `COMLINE_TRACE=/run/shop`, `--directory /run/shop` finds it. Only the user a service
+  runs as can read what it records.
+
+What `FromEnv` records goes to one trace for the whole process. A program that opens a
+`LiveTrace` itself, for settings of its own, can have several. They're shown as one,
+those it opens later included. Of a process that was killed, each is shown by
+itself: others can have had the same id.
+
+**Names** come from the package here, `--path`'s or `--config`'s: from its working
+tree, or the version in its history that the process was built with. A trace has only
+a digest of its schemas, and only schemas with the same digest are used. Without
+them, calls are shown by their numbers (`protocol 2 function 5`).
+
+**When it can't keep up** it goes on from the oldest record that's still there, and
+says how much it missed. Calls that were in that part aren't counted.
+
+Off a terminal, or with `--plain`, it prints a line for each call from now on, and
+the table at the end, on stdout:
+
+```bash
+comline trace watch
+comline --path ../api trace watch 4242
+comline --plain trace watch 4242 > calls.log
+```
+
+Exits `2` when the process has no trace, when there are several to choose from (it
+lists them), and on other systems.
+
+### `comline trace serve`
+
+```
+comline trace serve [--listen <address>] [--package <dir>]... [--directory <dir>]
+```
+
+Offer what programs do on their Comline connections to
+[Prometheus](https://prometheus.io), at `/metrics`. One `serve` follows every
+process of this user that [records](#comline-trace-watch), those that start later
+included. The processes themselves open no port and add nothing up. 64-bit Linux
+only, for now.
+
+- `--listen <address>`: where to listen, `127.0.0.1:10070` unless given. Anyone who
+  can reach the address can read the metrics, so it's this machine only by default.
+- `--package <dir>`: a package to take names from, for each that the programs were
+  built with. Without any, the package here. As in `watch`, only schemas with the
+  digest in the trace are used; otherwise the labels are numbers.
+- `--directory <dir>`: follow the processes that record there, as in `watch`.
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: comline
+    static_configs:
+      - targets: ["127.0.0.1:10070"]
+```
+
+| Metric | Labels beside `program` | |
+|---|---|---|
+| `comline_calls_total` | `side`, `protocol`, `call`, `outcome` | calls that ended: `ok`, `one_way`, `error` (one the schema declares) or `failed` |
+| `comline_call_duration_seconds` | `side`, `protocol`, `call` | a histogram, from 10 us to 10 s; none for one-way calls that were sent |
+| `comline_processes`, `comline_connections` | | those there are now |
+| `comline_calls_started_total`, `comline_replies_received_total`, `comline_calls_unanswered_total`, `comline_requests_received_total`, `comline_requests_recovered_total` | | what the programs counted themselves |
+| `comline_frames_total`, `comline_frame_bytes_total` | `direction` | |
+| `comline_frames_refused_total`, `comline_handshakes_failed_total`, `comline_transport_failures_total` | | connections in trouble |
+| `comline_trace_missed_bytes_total` | | records that were gone before they were read |
+| `comline_trace_skipped_records_total`, `comline_trace_undescribed_connections_total`, `comline_trace_unreadable_sections_total` | | what else the trace didn't hold |
+
+- **`side`** is `sent` for calls the program made, `served` for those it answered.
+- **No label is a process, a connection or a request.** Each would be a new series
+  in Prometheus, and they never stop coming. The processes of one program are added
+  up, and one that ended still counts.
+- **What was missed isn't in the first two.** The counters the programs keep
+  themselves stay exact, so the difference shows.
+- **What calls carry is never shown.**
+
+It runs until Ctrl-C. Exits `1` when it can't listen there, `2` on other systems.
+
+### `comline trace dashboard`
+
+```
+comline trace dashboard
+```
+
+Print a [Grafana](https://grafana.com) dashboard for these metrics, as JSON: calls,
+failures and latencies by function, connections, and what was missed. Import it in
+Grafana and pick the Prometheus that collects them.
+
+```bash
+comline trace dashboard > comline.json
+```
+
 ### `comline completions`
 
 ```
@@ -1264,9 +1472,9 @@ comline completions zsh  > ~/.zfunc/_comline
 
 - **stderr** carries all human-facing output: progress steps, the changelog,
   warnings, errors, and `-v` diagnostics.
-- **stdout** is reserved for machine-readable payloads. Today only
-  `comline completions` writes there, so `comline completions fish | source`
-  and similar pipelines are clean.
+- **stdout** is reserved for what a command is asked for, such as
+  `comline completions`' script or `comline trace watch`'s calls, so
+  `comline completions fish | source` and similar pipelines are clean.
 - Color is applied through `anstream`: it is stripped automatically when stderr
   is not a terminal or when `NO_COLOR` is set. `--plain` also drops the leading
   symbols and changelog emoji, not just color.
@@ -1281,6 +1489,7 @@ Exit codes are stable for scripting and CI:
 | `0` | success |
 | `1` | the command ran but failed — invalid schema, unresolved `diff` argument, a generator or filesystem error |
 | `2` | a precondition was not met — the directory is not a Comline package, nothing has been built yet, `store reset` or `store prune` was not confirmed, a [generator](#comline-component) is needed and not installed, or the store in `.comline/` can't be used as it is (see [`comline store`](#comline-store)). `clap` also exits `2` for usage errors. `comline store migrate --check` uses `2` for "would migrate" and `3` for "would be refused". |
+| other | [`comline trace run`](#comline-trace-run) ends with the code of the command it ran |
 
 ```bash
 if ! comline package check --quiet; then

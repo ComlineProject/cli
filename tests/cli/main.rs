@@ -32,6 +32,7 @@ mod list;
 mod new;
 #[cfg(feature = "gen-wasm")]
 mod offer;
+mod output;
 mod pin;
 mod release;
 mod remove;
@@ -40,3 +41,7 @@ mod store_stamp;
 // The prompts are asked on a terminal, which these tests give the binary.
 #[cfg(unix)]
 mod store_terminal;
+// Following a process works on 64-bit Linux only. The names it shows are checked
+// against generated code.
+#[cfg(all(target_os = "linux", target_pointer_width = "64", feature = "gen-wasm"))]
+mod trace;
