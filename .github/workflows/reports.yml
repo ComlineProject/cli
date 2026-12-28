@@ -138,7 +138,9 @@ jobs:
           pattern: report-*
           path: reports
           merge-multiple: true
-      - uses: Kinflou/langsframew/.github/actions/publish-report@2637d7d2365be4631e1484ae30772f10634b81e9 # v0.7.0
+      - uses: Kinflou/langsframew/.github/actions/publish-report@45e065ad02c19c22998dacfa58221e6465acf5a2 # v0.20.0
         with:
           reports: reports/cli.size.json reports/cli.coverage.json reports/cli.compile.json reports/cli-no-wasm.compile.json
           readme: .github/reports-branch.md
+          site: ComlineProject/observatory/site.yml
+          site-token: ${{ secrets.OBSERVATORY_TOKEN }}
