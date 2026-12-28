@@ -97,8 +97,8 @@ pub fn run(
         ui::note(match used {
             true => "a trace was made, but it was gone or couldn't be read here",
             false => {
-                "nothing recorded its connections: a program does when it opens its trace with \
-                 `LiveTrace::from_env`, see `comline trace --help`"
+                "nothing recorded its connections: a debug build does by itself, and a release \
+                 build with the observer `FromEnv`, see `comline trace --help`"
             }
         });
     }
