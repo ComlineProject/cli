@@ -506,7 +506,7 @@ dependencies = [
 [[package]]
 name = "comline-formatter"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/formatter?rev=e09ab8b63cd4c7a2048fde0451c83c234de3c6e3#e09ab8b63cd4c7a2048fde0451c83c234de3c6e3"
+source = "git+https://github.com/ComlineProject/formatter?rev=4fa09474a7ca51338d9400cca4f518590761567b#4fa09474a7ca51338d9400cca4f518590761567b"
 dependencies = [
  "comline-core",
  "kdl",
