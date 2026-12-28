@@ -400,10 +400,12 @@ jobs:
         with:
           name: report-size
           path: reports
-      - uses: Kinflou/langsframew/.github/actions/publish-report@a378d97f3d426ce2e21114a8fca417eaa1e3c511 # v0.15.0
+      - uses: Kinflou/langsframew/.github/actions/publish-report@45e065ad02c19c22998dacfa58221e6465acf5a2 # v0.20.0
         with:
           reports: reports/cli-targets.size.json
           readme: .github/reports-branch.md
+          site: ComlineProject/observatory/site.yml
+          site-token: ${{ secrets.OBSERVATORY_TOKEN }}
 
   attest:
     name: Attest
