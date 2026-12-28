@@ -70,6 +70,73 @@ fn the_installed_generator_is_named_once_it_worked() {
         .success()
         .stderr(contains("already names them"));
     assert_eq!(config(temp), pinned);
+    in_project(temp, &["generation"])
+        .assert()
+        .success()
+        .stderr(contains("installed generator comline/rust 0.1.0"))
+        .stderr(contains("isn't what").not());
+}
+
+/// The version that's installed doesn't stand in for the one it was proven
+/// with, unless `comline.toml` says so.
+#[test]
+fn generation_takes_what_the_package_was_proven_with() {
+    let temp = tempfile::tempdir().unwrap();
+    let temp = temp.path();
+    let project = fixture_project(temp);
+    add(temp, "real", "comline/rust");
+    in_project(temp, &["generation", "pin"]).assert().success();
+    let installed = hash(temp);
+    let of_another = |version: &str| {
+        let other = format!("blake3:{}", "0".repeat(64));
+        let config = config(temp).replace(&installed, &other);
+        config.replace("version = \"0.1.0\"", &format!("version = \"{version}\""))
+    };
+    let pinned = config(temp);
+
+    // The same version from another file: used, and told.
+    fs::write(project.join("config.idp"), of_another("0.1.0")).unwrap();
+    in_project(temp, &["generation"])
+        .assert()
+        .success()
+        .stderr(contains(
+            "comline/rust 0.1.0 isn't what these packages were proven",
+        ))
+        .stderr(contains(
+            "simple_project: comline/rust 0.1.0 (blake3:000000000000)",
+        ));
+
+    fs::write(project.join("config.idp"), pinned).unwrap();
+    fs::write(project.join("config.idp"), of_another("0.2.0")).unwrap();
+    fs::remove_dir_all(project.join("generated")).unwrap();
+    in_project(temp, &["generation"])
+        .assert()
+        .code(2)
+        .stderr(contains("proven with the rust generator"))
+        .stderr(contains("--version 0.2.0"));
+    assert!(!project.join("generated").exists());
+    in_project(temp, &["config", "show"])
+        .assert()
+        .success()
+        .stderr(contains(
+            "comline/rust 0.2.0 (proven with it, not installed)",
+        ));
+
+    let chosen =
+        "[[generate.target]]\nlanguage = \"rust\"\ngenerator = { name = \"comline/rust\" }\n";
+    fs::write(project.join("comline.toml"), chosen).unwrap();
+    in_project(temp, &["generation"])
+        .assert()
+        .success()
+        .stderr(contains("simple_project: comline/rust 0.2.0"));
+    assert!(project.join("generated/rust/api.rs").exists());
+
+    // Pinned again with what's installed, whatever it said.
+    fs::remove_file(project.join("comline.toml")).unwrap();
+    in_project(temp, &["generation", "pin"])
+        .assert()
+        .success()
+        .stderr(contains("isn't what").not());
     in_project(temp, &["generation"]).assert().success();
 }
 

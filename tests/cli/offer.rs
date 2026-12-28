@@ -106,6 +106,31 @@ mod on_a_terminal {
     }
 
     #[test]
+    fn the_version_a_package_was_proven_with_is_offered() {
+        let temp = tempfile::tempdir().unwrap();
+        let temp = temp.path();
+        let project = fixture_project(temp);
+        let config = fs::read_to_string(project.join("config.idp")).unwrap();
+        let named = format!(
+            "rust#1.85.0 = {{ generator = {{ name = \"comline/rust\" version = \"0.1.0\" hash = \"blake3:{}\" }} }}",
+            "0".repeat(64)
+        );
+        let config = config.replace("rust#1.85.0 = {}", &named);
+        fs::write(project.join("config.idp"), config).unwrap();
+        let repository = released(temp);
+        repository.release(&Built::at(temp, "comline/rust", "0.2.0"), "0.2.0");
+
+        let mut session = start(temp, &repository, "proj", &["generation"]);
+        assert!(offered(&mut session).contains("was proven with"));
+        session.send_line("y").unwrap();
+        let (output, code) = finish(session);
+        assert_eq!(code, 0, "{output}");
+        assert_eq!(listed(temp)["components"][0]["version"], "0.1.0");
+        // Its release isn't the file the package names.
+        assert!(output.contains("isn't what these packages"), "{output}");
+    }
+
+    #[test]
     fn a_failed_lookup_says_how_else_to_get_it() {
         let temp = tempfile::tempdir().unwrap();
         let temp = temp.path();
