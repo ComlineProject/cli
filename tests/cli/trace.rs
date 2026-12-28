@@ -921,7 +921,7 @@ fn a_command_that_records_nothing_is_told_how() {
     assert!(output.status.success());
     let err = String::from_utf8(output.stderr).unwrap();
     assert!(err.contains("nothing recorded its connections"), "{err}");
-    assert!(err.contains("LiveTrace::from_env"), "{err}");
+    assert!(err.contains("`FromEnv`"), "{err}");
 }
 
 #[test]
