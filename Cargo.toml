@@ -47,29 +47,29 @@ eyre = "0.6.8"
 # needs real I/O (git fetch, filesystem), so it's off by default for
 # `comline-core`'s wasm32 consumers (the playground editor, the language
 # server); the CLI is the one consumer that actually runs `comline package build`.
-comline-core = { git = "https://github.com/ComlineProject/core", rev = "5933b9543d6f89b66b3b9a6ebe830dc478ee537d", features = ["deps"] }
+comline-core = { git = "https://github.com/ComlineProject/core", rev = "f4b67fe108708c1d91d2ea0c41b540f38c684cd2", features = ["deps"] }
 # `comline fmt`, and the same formatter the language server runs. Pinned to
 # a commit on the same `comline-core` rev as above, so there's one core and
 # the compiler's own grammar.
-comline-formatter = { git = "https://github.com/ComlineProject/formatter", rev = "ecd556fb1ebe0f25c8619efd5880c8a8089544ef" }
+comline-formatter = { git = "https://github.com/ComlineProject/formatter", rev = "b6c9c686ef99df3392e82eb4eeb106b30316e029" }
 # The generators themselves aren't here: they're components, installed on their
 # own (src/offer.rs). `tests/fixtures/generators` pins the ones the tests run.
-comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "fb0f3a2977de0cef2658e1381f0db3ccb939a49f" }
+comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "4bc0298b59c371e19821cbe8f8e57d58334247c3" }
 # The installed generators and renderers (`comline component`), in the store the
 # language server reads too. Same generation rev as `comline-codegen`.
-comline-components = { git = "https://github.com/ComlineProject/generation", rev = "fb0f3a2977de0cef2658e1381f0db3ccb939a49f" }
+comline-components = { git = "https://github.com/ComlineProject/generation", rev = "4bc0298b59c371e19821cbe8f8e57d58334247c3" }
 # The official Markdown and HTML documentation renderers (`comline doc`),
 # built in. Same generation rev as `comline-codegen`.
-comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "fb0f3a2977de0cef2658e1381f0db3ccb939a49f" }
-comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "fb0f3a2977de0cef2658e1381f0db3ccb939a49f" }
+comline-doc-markdown = { git = "https://github.com/ComlineProject/generation", rev = "4bc0298b59c371e19821cbe8f8e57d58334247c3" }
+comline-doc-html = { git = "https://github.com/ComlineProject/generation", rev = "4bc0298b59c371e19821cbe8f8e57d58334247c3" }
 # Generating a package on disk: its history, the versions a target selects,
 # and the dependencies it links. Same generation rev as `comline-codegen`.
-comline-codegen-pipeline = { git = "https://github.com/ComlineProject/generation", rev = "fb0f3a2977de0cef2658e1381f0db3ccb939a49f" }
+comline-codegen-pipeline = { git = "https://github.com/ComlineProject/generation", rev = "4bc0298b59c371e19821cbe8f8e57d58334247c3" }
 # `comline conformance`: the conformance runner (corpus loading, judging,
 # profile proofs) and its case format, a public spec. Pinned by git rev.
 # Without its default `langsframew` feature, a test framework: the command runs
 # the implementation itself (src/commands/conformance.rs).
-comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "14778fec2b82c2af17c8ec976798ac33b48316dd", default-features = false, features = ["std"] }
+comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "ec58d7371d8fa10656a44e220bca771f36af7143", default-features = false, features = ["std"] }
 # `comline doc open` / `--open`: the system's default handler for a file (a
 # browser for HTML). Exact pin; no default features (`reveal` pulls in D-Bus).
 opener = { version = "=0.9.0", default-features = false }
@@ -106,8 +106,8 @@ libc = "0.2"
 # works there so far. Same runtime rev as the conformance crate, so there's one
 # `comline-runtime` in the tree. `console` is what `indicatif` draws with.
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
-comline-trace = { git = "https://github.com/ComlineProject/runtime", rev = "14778fec2b82c2af17c8ec976798ac33b48316dd" }
-comline-runtime = { git = "https://github.com/ComlineProject/runtime", rev = "14778fec2b82c2af17c8ec976798ac33b48316dd", default-features = false, features = ["alloc"] }
+comline-trace = { git = "https://github.com/ComlineProject/runtime", rev = "ec58d7371d8fa10656a44e220bca771f36af7143" }
+comline-runtime = { git = "https://github.com/ComlineProject/runtime", rev = "ec58d7371d8fa10656a44e220bca771f36af7143", default-features = false, features = ["alloc"] }
 console = { version = "0.15", default-features = false, features = ["ansi-parsing"] }
 
 [build-dependencies]
@@ -124,7 +124,7 @@ expectrl = "0.9"
 
 # A process to follow: the tests record as one.
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dev-dependencies]
-comline-runtime-extra-std = { git = "https://github.com/ComlineProject/runtime", rev = "14778fec2b82c2af17c8ec976798ac33b48316dd" }
+comline-runtime = { git = "https://github.com/ComlineProject/runtime", rev = "ec58d7371d8fa10656a44e220bca771f36af7143", default-features = false, features = ["live-trace"] }
 
 [dev-dependencies]
 assert_cmd = "2.0"

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use comline_runtime::contract::{ConnectionId, OutcomeKind, RuntimeError};
 use comline_runtime::handshake::Facts;
 use comline_runtime::observe::{Observation, Observer};
-use comline_runtime_extra_std::trace::LiveTrace;
+use comline_runtime::trace::LiveTrace;
 use expectrl::{ControlCode, Expect};
 use tempfile::TempDir;
 
@@ -725,7 +725,10 @@ fn a_program() {
     let Ok(does) = std::env::var("COMLINE_TEST_PROGRAM") else {
         return;
     };
-    let trace = || LiveTrace::from_env().unwrap().expect("it's asked for");
+    let trace = || {
+        let trace = LiveTrace::builder().open_from_env().unwrap();
+        trace.expect("it's asked for")
+    };
     let call = |trace: &LiveTrace, request| {
         let mut recording = trace.recording();
         open(&mut recording, 1);
