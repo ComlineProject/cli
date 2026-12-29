@@ -1141,6 +1141,11 @@ package's `accept_unverified`. Who accepts this package's own protocols isn't
 known here: each consumer does that in its own `config.idp`. A protocol's
 `@unverified` reason is in its header.
 
+Wire conformance is held for a custom format or envelope that ships vectors.
+Its row then says so, and that no run of an implementation is recorded: vectors
+say what an implementation has to do, and
+[`comline conformance`](#comline-conformance) whether one does.
+
 ```
 $ comline --plain inspect
 protocol api::Legacy (shop)

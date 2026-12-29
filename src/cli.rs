@@ -246,7 +246,9 @@ parameters, and where each came from: the protocol's own `@envelope` or \
 `@handshake`, the package's `wire.envelope` or `wire.handshake` in \
 `config.idp`, or core's default. Then every guarantee (schema agreement, wire agreement, wire \
 conformance, version honesty), held or given up, with the cause, the \
-`@unverified` reason, and whether it has been accepted. A dependency's \
+`@unverified` reason, and whether it has been accepted. One that is held because a \
+custom format or envelope ships vectors says that no run of an implementation is \
+recorded. A dependency's \
 protocol is accepted by this package's `accept_unverified`; who accepts this \
 package's own protocols isn't known here.
 

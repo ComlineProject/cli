@@ -229,6 +229,11 @@ pub fn render(p: &ProtocolSummary, plain: bool) -> String {
         for cause in &row.causes {
             out += &format!("      because {cause}\n");
         }
+        for trusted in &row.unproven {
+            for line in wrap(trusted, WIDTH - INDENT.len()) {
+                out += &format!("{INDENT}{}\n", style(DIM, &line));
+            }
+        }
         for line in row.chains.as_deref().map(chain_lines).unwrap_or_default() {
             for line in wrap(&line, WIDTH - INDENT.len()) {
                 out += &format!("{INDENT}{line}\n");

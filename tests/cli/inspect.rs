@@ -92,6 +92,52 @@ protocol api::Legacy (shop)
     );
 }
 
+/// Vectors keep wire conformance, and the report says they're all there is: a
+/// run of an implementation isn't recorded anywhere.
+#[test]
+fn conformance_held_by_vectors_alone_says_so() {
+    let temp = tempfile::tempdir().unwrap();
+    let lines = temp.path().join("lines");
+    package(
+        &lines,
+        &format!(
+            "wire = {{ declares = {{\n    \"com.acme.lines@1\" = {{ kind = \"envelope\" \
+             profile = \"profiles/lines.json\" }}\n}} }}\n{ALLOW}"
+        ),
+        "@envelope = \"com.acme.lines@1\"\nprotocol Orders {\n    function place(id: u64) -> bool;\n}\n",
+    );
+    fs::create_dir_all(lines.join("profiles")).unwrap();
+    for (name, contents) in [
+        (
+            "lines.json",
+            include_str!("../fixtures/conformance_package/profiles/lines.json"),
+        ),
+        (
+            "lines.vectors.json",
+            include_str!("../fixtures/conformance_package/profiles/lines.vectors.json"),
+        ),
+    ] {
+        fs::write(lines.join("profiles").join(name), contents).unwrap();
+    }
+
+    let out = comline_cmd()
+        .current_dir(&lines)
+        .args(["--plain", "inspect"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let out = String::from_utf8(out).unwrap();
+    let row = "  wire conformance       held
+      envelope `com.acme.lines@1` ships vectors, and no run of an implementation
+          is recorded
+  version honesty        held
+";
+    assert!(out.contains(row), "{out}");
+    assert!(out.lines().all(|l| l.chars().count() <= 80), "{out}");
+}
+
 #[test]
 fn json_carries_the_same() {
     let temp = tempfile::tempdir().unwrap();
