@@ -51,7 +51,7 @@ comline-core = { git = "https://github.com/ComlineProject/core", rev = "f4b67fe1
 # `comline fmt`, and the same formatter the language server runs. Pinned to
 # a commit on the same `comline-core` rev as above, so there's one core and
 # the compiler's own grammar.
-comline-formatter = { git = "https://github.com/ComlineProject/formatter", rev = "14b350a7700b81f56392276864c50dc4e00c4d6a" }
+comline-formatter = { git = "https://github.com/ComlineProject/formatter", rev = "b6c9c686ef99df3392e82eb4eeb106b30316e029" }
 # The generators themselves aren't here: they're components, installed on their
 # own (src/offer.rs). `tests/fixtures/generators` pins the ones the tests run.
 comline-codegen = { git = "https://github.com/ComlineProject/generation", rev = "4bc0298b59c371e19821cbe8f8e57d58334247c3" }
