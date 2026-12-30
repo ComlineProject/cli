@@ -412,7 +412,7 @@ source = "git+https://github.com/ComlineProject/runtime?rev=ec58d7371d8fa10656a4
 [[package]]
 name = "comline-codegen"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=4bc0298b59c371e19821cbe8f8e57d58334247c3#4bc0298b59c371e19821cbe8f8e57d58334247c3"
+source = "git+https://github.com/ComlineProject/generation?rev=e08fa2fc965204353ae805074b1db630855844a1#e08fa2fc965204353ae805074b1db630855844a1"
 dependencies = [
  "blake3",
  "comline-core",
@@ -428,7 +428,7 @@ dependencies = [
 [[package]]
 name = "comline-codegen-pipeline"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=4bc0298b59c371e19821cbe8f8e57d58334247c3#4bc0298b59c371e19821cbe8f8e57d58334247c3"
+source = "git+https://github.com/ComlineProject/generation?rev=e08fa2fc965204353ae805074b1db630855844a1#e08fa2fc965204353ae805074b1db630855844a1"
 dependencies = [
  "comline-codegen",
  "comline-core",
@@ -441,7 +441,7 @@ dependencies = [
 [[package]]
 name = "comline-components"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=4bc0298b59c371e19821cbe8f8e57d58334247c3#4bc0298b59c371e19821cbe8f8e57d58334247c3"
+source = "git+https://github.com/ComlineProject/generation?rev=e08fa2fc965204353ae805074b1db630855844a1#e08fa2fc965204353ae805074b1db630855844a1"
 dependencies = [
  "blake3",
  "comline-codegen",
@@ -483,7 +483,7 @@ source = "git+https://github.com/ComlineProject/core?rev=f4b67fe108708c1d91d2ea0
 [[package]]
 name = "comline-doc-html"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=4bc0298b59c371e19821cbe8f8e57d58334247c3#4bc0298b59c371e19821cbe8f8e57d58334247c3"
+source = "git+https://github.com/ComlineProject/generation?rev=e08fa2fc965204353ae805074b1db630855844a1#e08fa2fc965204353ae805074b1db630855844a1"
 dependencies = [
  "comline-codegen",
  "eyre",
@@ -494,7 +494,7 @@ dependencies = [
 [[package]]
 name = "comline-doc-markdown"
 version = "0.1.0"
-source = "git+https://github.com/ComlineProject/generation?rev=4bc0298b59c371e19821cbe8f8e57d58334247c3#4bc0298b59c371e19821cbe8f8e57d58334247c3"
+source = "git+https://github.com/ComlineProject/generation?rev=e08fa2fc965204353ae805074b1db630855844a1#e08fa2fc965204353ae805074b1db630855844a1"
 dependencies = [
  "comline-codegen",
  "eyre",

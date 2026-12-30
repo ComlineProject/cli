@@ -1,6 +1,7 @@
-//! A generator that a command needs and that isn't installed: say so, and offer
-//! to install it (docs: proposals/components). None is built in, so that's every
-//! first use.
+//! A component that a command needs and that isn't installed: say so, and offer
+//! to install it (docs: proposals/components). No generator is built in, so
+//! that's every first use of one. The renderers are, so one of those is only
+//! needed where `comline.toml` names it.
 //!
 //! Only Comline's own are offered. Nothing is installed without a yes: with no
 //! terminal to ask on, as in CI, the command stops and says what to run.
@@ -27,6 +28,14 @@ const RELEASED: [(&str, &str, &str); 2] = [
     ("typescript", "TypeScript", "comline/typescript"),
 ];
 
+/// The documentation renderers Comline releases.
+const RELEASED_RENDERERS: [&str; 1] = ["comline/doc-html"];
+
+/// Whether Comline releases the component `name`.
+fn is_released(name: &str) -> bool {
+    RELEASED.iter().any(|(.., own)| *own == name) || RELEASED_RENDERERS.contains(&name)
+}
+
 /// Makes sure there's a generator for `language`, offering Comline's when there
 /// is none. `Ok` too when Comline has none to offer: what needs it then says so.
 pub fn for_language(language: &str) -> Result<()> {
@@ -49,8 +58,7 @@ pub fn component(name: &Name, version: Option<&Version>, why: String) -> Result<
     /// What was turned down, so that `--watch` doesn't ask at every change.
     static DECLINED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
-    let released = RELEASED.iter().any(|(.., own)| *own == name.as_str());
-    if !released || !cfg!(feature = "gen-wasm") {
+    if !is_released(name.as_str()) || !cfg!(feature = "gen-wasm") {
         return Ok(false);
     }
     let source = Source::of(name, None)?;
@@ -122,8 +130,11 @@ mod tests {
 
     #[test]
     fn what_is_released_has_a_repository() {
-        for (_, _, name) in RELEASED {
+        let generators = RELEASED.iter().map(|(.., name)| name);
+        for name in generators.chain(&RELEASED_RENDERERS) {
+            assert!(is_released(name));
             assert!(Source::of(&name.parse().unwrap(), None).is_ok());
         }
+        assert!(!is_released("comline/doc-other"));
     }
 }

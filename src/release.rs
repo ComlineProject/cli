@@ -5,6 +5,8 @@
 //! GitHub and Forgejo keep a release's. One of them, `comline-gen-<name>.json`,
 //! says what the release is: the manifest a component is installed with, and
 //! each archive's file and size. Everything else is checked against it.
+//! Comline's own renderers share a repository, so their name is in the tag:
+//! `doc-html-v<version>`, with `comline-doc-html.json`.
 //!
 //! What this doesn't say is whether to trust a component: that's `crate::trust`.
 
@@ -13,7 +15,7 @@ use std::io::{Cursor, Read};
 use std::process::Command;
 
 use comline_codegen::protocol::check_description;
-use comline_components::trust::own_repository;
+use comline_components::trust::{own_repository, release_file, release_tag};
 use comline_components::{Digest, Manifest, Name, MANIFEST_FORMAT};
 use miette::{miette, Result};
 use semver::Version;
@@ -21,8 +23,6 @@ use serde::Deserialize;
 
 mod http;
 
-/// What a release's tag has before the version.
-const TAG: &str = "generator-v";
 /// The most a release's `.json` can be. Comline's own are 7 KB.
 const MANIFEST_MAX: u64 = 4 * 1024 * 1024;
 /// The most an archive can be, packed or not: far more than Comline's own with
@@ -133,7 +133,8 @@ impl Source {
     /// The versions tagged in the repository, published or not. `git` asks it,
     /// as it does for a package's dependencies.
     fn versions(&self) -> Result<Vec<Version>> {
-        let pattern = format!("refs/tags/{TAG}*");
+        let tag = release_tag(&self.name);
+        let pattern = format!("refs/tags/{tag}*");
         let output = Command::new("git")
             .args([
                 "-c",
@@ -160,14 +161,14 @@ impl Source {
                 String::from_utf8_lossy(&output.stderr).trim()
             ));
         }
-        Ok(tagged(&String::from_utf8_lossy(&output.stdout)))
+        Ok(tagged(&String::from_utf8_lossy(&output.stdout), &tag))
     }
 
     /// The release `version`, if its files are there.
     fn read(&self, version: &Version) -> Result<Option<Release>> {
-        let files = format!("{}/releases/download/{TAG}{version}", self.repository);
-        let short = self.name.as_str().rsplit('/').next().unwrap_or_default();
-        let address = format!("{files}/comline-gen-{short}.json");
+        let tag = release_tag(&self.name);
+        let files = format!("{}/releases/download/{tag}{version}", self.repository);
+        let address = format!("{files}/{}.json", release_file(&self.name));
         let Some(bytes) = http::get(&address, MANIFEST_MAX)? else {
             return Ok(None);
         };
@@ -325,11 +326,12 @@ pub fn shown_size(bytes: u64) -> String {
     }
 }
 
-/// The versions in what `git ls-remote --tags` prints.
-fn tagged(listing: &str) -> Vec<Version> {
+/// The versions in what `git ls-remote --tags` prints: what the tags that start
+/// with `tag` have after it.
+fn tagged(listing: &str, tag: &str) -> Vec<Version> {
     listing
         .lines()
-        .filter_map(|line| line.split_once("refs/tags/")?.1.strip_prefix(TAG))
+        .filter_map(|line| line.split_once("refs/tags/")?.1.strip_prefix(tag))
         .filter_map(|version| Version::parse(version).ok())
         .collect()
 }
@@ -380,6 +382,11 @@ mod tests {
         );
         let same = Some("https://github.com/ComlineProject/comline-rust.git/");
         assert!(Source::of(&name("comline/rust"), same).is_ok());
+        let html = Source::of(&name("comline/doc-html"), None).unwrap();
+        assert_eq!(
+            html.to_string(),
+            "https://github.com/ComlineProject/generation"
+        );
 
         let elsewhere = Some("https://github.com/acme/comline-rust");
         let refused = Source::of(&name("comline/rust"), elsewhere).err().unwrap();
@@ -416,9 +423,14 @@ mod tests {
     #[test]
     fn versions_are_the_tags_that_are_one() {
         let listing = "a\trefs/tags/generator-v0.1.0\nb\trefs/tags/generator-v0.2.0-rc.1\n\
-                       c\trefs/tags/generator-vnext\nd\trefs/tags/v3.0.0\n";
-        let versions: Vec<String> = tagged(listing).iter().map(ToString::to_string).collect();
-        assert_eq!(versions, ["0.1.0", "0.2.0-rc.1"]);
+                       c\trefs/tags/generator-vnext\nd\trefs/tags/v3.0.0\n\
+                       e\trefs/tags/doc-html-v0.4.0\n";
+        let versions = |tag: &str| -> Vec<String> {
+            let versions = tagged(listing, tag);
+            versions.iter().map(ToString::to_string).collect()
+        };
+        assert_eq!(versions("generator-v"), ["0.1.0", "0.2.0-rc.1"]);
+        assert_eq!(versions("doc-html-v"), ["0.4.0"]);
     }
 
     #[test]
