@@ -8,23 +8,39 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use assert_cmd::Command;
 use predicates::prelude::*;
 use predicates::str::contains;
 use serde_json::{json, Value};
 
-use crate::component::{component, listed, wasm, with_section};
+use crate::component::{component, in_project, listed, wasm, with_section};
+use crate::external::tree;
+use crate::util::*;
 
 const BIN: &str = "comline-gen-rust";
+const HTML: &str = "comline-doc-html";
 
 /// A repository's releases, over HTTP for as long as the tests run.
 pub struct Repository {
     address: String,
+    /// What its tags have before the version.
+    tag: &'static str,
     files: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
     asked: Arc<Mutex<Vec<String>>>,
 }
 
 impl Repository {
+    /// `comline-rust`, which releases a generator.
     pub fn new() -> Self {
+        Self::at("comline-rust", "generator-v")
+    }
+
+    /// `generation`, which releases Comline's renderers.
+    pub fn of_renderers() -> Self {
+        Self::at("generation", "doc-html-v")
+    }
+
+    fn at(repository: &str, tag: &'static str) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let files = Arc::new(Mutex::new(BTreeMap::<String, Vec<u8>>::new()));
@@ -57,7 +73,8 @@ impl Repository {
             }
         });
         let repository = Repository {
-            address: format!("http://127.0.0.1:{port}/acme/comline-rust"),
+            address: format!("http://127.0.0.1:{port}/acme/{repository}"),
+            tag,
             files,
             asked,
         };
@@ -67,26 +84,33 @@ impl Repository {
     }
 
     fn put(&self, path: &str, contents: Vec<u8>) {
-        let path = format!("/acme/comline-rust/{path}");
+        let path = format!("{}/{path}", self.path());
         self.files.lock().unwrap().insert(path, contents);
     }
 
     /// The address its owner's repositories are under.
     pub fn owner(&self) -> &str {
-        self.address.strip_suffix("/comline-rust").unwrap()
+        self.address.rsplit_once('/').unwrap().0
+    }
+
+    /// Its address on this server.
+    fn path(&self) -> String {
+        let name = self.address.rsplit('/').next().unwrap();
+        format!("/acme/{name}")
     }
 
     /// Tags `version`, as `git` lists a repository's tags.
     fn tag(&self, version: &str) {
         let mut files = self.files.lock().unwrap();
-        let refs = files.get_mut("/acme/comline-rust/info/refs").unwrap();
-        let line = format!("{}\trefs/tags/generator-v{version}\n", "1".repeat(40));
+        let refs = format!("{}/info/refs", self.path());
+        let refs = files.get_mut(&refs).unwrap();
+        let line = format!("{}\trefs/tags/{}{version}\n", "1".repeat(40), self.tag);
         refs.extend(line.as_bytes());
     }
 
     /// Publishes a file of the release `version`.
     fn publish(&self, version: &str, file: &str, contents: Vec<u8>) {
-        let path = format!("releases/download/generator-v{version}/{file}");
+        let path = format!("releases/download/{}{version}/{file}", self.tag);
         self.put(&path, contents);
     }
 
@@ -96,26 +120,29 @@ impl Repository {
         asked.iter().filter(|path| path.ends_with(end)).count()
     }
 
-    /// Tags and publishes a generator as `version`, and returns its `.json`.
+    /// Tags and publishes a component as `version`, and returns its `.json`.
     pub fn release(&self, built: &Built, version: &str) -> Value {
+        let bin = built.bin;
         let mut release = built.manifest.clone();
         release["version"] = json!(version);
         release["archives"] = json!({
-            "component": { "file": format!("{BIN}.tar.gz"), "size": built.archive.len() },
-            "symbols": { "file": format!("{BIN}-symbols.tar.gz"), "size": built.symbols.len() },
+            "component": { "file": format!("{bin}.tar.gz"), "size": built.archive.len() },
+            "symbols": { "file": format!("{bin}-symbols.tar.gz"), "size": built.symbols.len() },
         });
         self.tag(version);
-        self.publish(version, &format!("{BIN}.json"), encoded(&release));
-        self.publish(version, &format!("{BIN}.tar.gz"), built.archive.clone());
-        let symbols = format!("{BIN}-symbols.tar.gz");
+        self.publish(version, &format!("{bin}.json"), encoded(&release));
+        self.publish(version, &format!("{bin}.tar.gz"), built.archive.clone());
+        let symbols = format!("{bin}-symbols.tar.gz");
         self.publish(version, &symbols, built.symbols.clone());
         release
     }
 }
 
-/// What the release workflow makes of the fixture generator, which states
-/// version 0.1.0.
+/// What the release workflow makes of a fixture generator or renderer, which
+/// states version 0.1.0.
 pub struct Built {
+    /// What its files are called.
+    bin: &'static str,
     manifest: Value,
     archive: Vec<u8>,
     symbols: Vec<u8>,
@@ -128,9 +155,18 @@ impl Built {
 
     /// The same, stating another `version`, which has to be as long.
     pub fn at(temp: &Path, name: &str, version: &str) -> Self {
+        Self::of(temp, name, version, "real", BIN)
+    }
+
+    /// Comline's HTML renderer.
+    pub fn renderer(temp: &Path) -> Self {
+        Self::of(temp, "comline/doc-html", "0.1.0", "renderer-html", HTML)
+    }
+
+    fn of(temp: &Path, name: &str, version: &str, fixture: &str, bin: &'static str) -> Self {
         let temp = temp.join(format!("build-{}-{version}", name.replace('/', "-")));
         fs::create_dir(&temp).unwrap();
-        let generator = wasm(&temp, "real");
+        let generator = wasm(&temp, fixture);
         let mut bytes = fs::read(&generator).unwrap();
         for at in 0..bytes.len() - version.len() {
             if bytes[at..].starts_with(b"0.1.0") {
@@ -144,7 +180,7 @@ impl Built {
         with_section(&symbols, ".debug_line", b"lines");
         let args = [
             "add",
-            "real.wasm",
+            &format!("{fixture}.wasm"),
             "--name",
             name,
             "--symbols",
@@ -156,13 +192,14 @@ impl Built {
         let manifest = fs::read(dir.join("component.json")).unwrap();
         let wasm = fs::read(&generator).unwrap();
         Built {
+            bin,
             archive: archive(&[
-                (format!("{BIN}/README.md"), b"Read me"),
-                (format!("{BIN}/{BIN}.wasm"), &wasm),
-                (format!("{BIN}/component.json"), &manifest),
+                (format!("{bin}/README.md"), b"Read me"),
+                (format!("{bin}/{bin}.wasm"), &wasm),
+                (format!("{bin}/component.json"), &manifest),
             ]),
             symbols: archive(&[(
-                format!("{BIN}-symbols/{BIN}.wasm"),
+                format!("{bin}-symbols/{bin}.wasm"),
                 &fs::read(&symbols).unwrap(),
             )]),
             manifest: serde_json::from_slice(&manifest).unwrap(),
@@ -336,6 +373,59 @@ fn what_is_not_there_is_an_error_that_says_so() {
         add(&args).assert().code(1).stderr(contains(words));
     }
     assert_eq!(repository.asked.lock().unwrap().len(), before);
+}
+
+/// Comline's HTML renderer comes from `generation`, by its name alone. It's used
+/// without a question, and renders what the built-in one does.
+#[test]
+fn comlines_renderer_is_downloaded_and_takes_the_built_in_ones_place() {
+    let temp = tempfile::tempdir().unwrap();
+    let temp = temp.path();
+    let repository = Repository::of_renderers();
+    repository.release(&Built::renderer(temp), "0.1.0");
+    let project = fixture_project(temp);
+    let run = |mut command: Command| {
+        command.env("COMLINE_TEST_REPOSITORIES", repository.owner());
+        command.assert()
+    };
+    let doc = || {
+        run(in_project(
+            temp,
+            &["doc", "--out", "site", "--format", "html"],
+        ))
+    };
+    let pages = || {
+        let mut pages = tree(&project.join("site"));
+        // Beside the pages: what each was rendered with.
+        pages.retain(|(path, _)| path.extension().is_some_and(|e| e != "json"));
+        fs::remove_dir_all(project.join("site")).unwrap();
+        pages
+    };
+    doc().success();
+    let builtin = pages();
+    assert!(!builtin.is_empty());
+
+    // Named and missing: what to run needs no `--from`.
+    let named = "[doc]\nrenderer = { name = \"comline/doc-html\" }\n";
+    fs::write(project.join("comline.toml"), named).unwrap();
+    doc()
+        .code(2)
+        .stderr(contains("comline component add comline/doc-html"))
+        .stderr(contains("--from").not());
+    fs::remove_file(project.join("comline.toml")).unwrap();
+
+    run(component(temp, &["add", "comline/doc-html"]))
+        .success()
+        .stderr(contains("Installed comline/doc-html 0.1.0"))
+        .stderr(contains("unsafe").not());
+    let list = run(component(temp, &["list", "--json"]));
+    let list: Value = serde_json::from_slice(&list.get_output().stdout).unwrap();
+    assert_eq!(list["components"][0]["trust"], "official");
+
+    doc()
+        .success()
+        .stderr(contains("html: installed renderer comline/doc-html"));
+    assert!(builtin == pages());
 }
 
 /// `name version` of each installed component.

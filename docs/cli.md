@@ -671,7 +671,7 @@ Without a `version` it's the newest one installed. Where nothing is named:
 
 - **Comline's own component** (`comline/…`) is used, in its newest version that
   this `comline` can run. No generator is built into `comline`. The Markdown and
-  HTML renderers are, and an installed one takes their place when it's newer.
+  HTML renderers are, and an installed one takes their place unless it's older.
 - **Anyone else's** is used only for a language or format that Comline has none
   for, so installing one never changes what other projects generate. If two
   offer the same one, `comline.toml` has to name one of them.
@@ -688,11 +688,12 @@ Install comline/rust 0.1.0 (598 KB)? [Y/n]
 ```
 
 `package new`, `package init`, `package build` and `generation` ask, and
-`generation` also asks for one that `comline.toml` names. Nothing is installed
-without an answer. With no terminal, as in CI, they stop (exit `2`) before
-downloading anything and print the `comline component add` line to run. `package
-new` and `package init` print it and carry on. Anyone else's component is never
-offered.
+`generation` also asks for one that `comline.toml` names. So does `doc`, for
+Comline's HTML renderer, when `[doc] renderer` names it (`comline/doc-html`).
+Nothing is installed without an answer. With no terminal, as in CI, they stop
+(exit `2`) before downloading anything and print the `comline component add` line
+to run. `package new` and `package init` print it and carry on. Anyone else's
+component is never offered.
 
 So a CI job installs what its package generates first. With a version, it stays the
 same one until you change it:
@@ -735,7 +736,9 @@ exact file to accept. The hash also works for Comline's own, to pin one in CI.
 
 The repository tags a version `generator-v<version>`, which `git` lists. A release
 has its files where GitHub and Forgejo keep them, and one of them,
-`comline-gen-<name>.json`, says what the others are. The
+`comline-gen-<name>.json`, says what the others are. Comline's renderers are
+released from one repository, so their name is in the tag: `doc-html-v<version>`,
+with `comline-doc-html.json`. The
 [shared release workflow](https://github.com/ComlineProject/.github#generator-buildyml)
 makes them. Downloads use the system's certificates, and a proxy from
 `HTTPS_PROXY`.
@@ -1091,7 +1094,8 @@ changelog_from = "0.1.0"                 # with --version only
 - `renderer` is a path, relative to `comline.toml`'s directory, or an
   [installed component](#comline-component):
   `renderer = { name = "acme/pages" }`. Left out, each format is rendered by
-  an installed renderer or the built-in one, as described there.
+  an installed renderer or the built-in one, as described there. The one it
+  names renders every format but `json`, so it has to offer them all.
 - It is run exactly like an external `generator`: a `.wasm` in
   wasmi with no filesystem, environment or network, a native executable with
   an empty environment, the same limits and path checks. It must list the
