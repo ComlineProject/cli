@@ -1362,6 +1362,46 @@ fn validate_on_decode_off_needs_a_reason_and_is_shown() {
     assert!(accounts.contains("try_from"), "{accounts}");
 }
 
+/// A generator from before connection sets isn't sent a package with them: it
+/// would put every protocol on one connection. Building the package refuses its
+/// declared language for the same reason.
+#[test]
+fn connection_sets_need_a_generator_that_supports_them() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = temp.path().join("chat");
+    comline_cmd()
+        .current_dir(temp.path())
+        .args(["package", "new", "chat"])
+        .assert()
+        .success();
+    add_to_config(
+        &project,
+        "wire = {\n    format = \"comline.packed@1\"\n    envelope = \"comline.call@3\"\n    \
+         handshake = { name = \"comline.handshake@2\" }\n}",
+    );
+    fs::write(
+        project.join("src/chat.ids"),
+        "@connection = [admin, public]\nprotocol Chat {\n    \
+         function send(text: char[max 64]) -> bool;\n}\n\n\
+         @connection = admin\nprotocol Admin {\n    function kick(user: u32);\n}\n",
+    )
+    .unwrap();
+
+    for command in [
+        &["generation", "--target", "rust"][..],
+        &["package", "build"],
+    ] {
+        comline_cmd()
+            .current_dir(&project)
+            .args(command)
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("connection-sets"))
+            .stderr(predicate::str::contains("connection set `admin`"));
+    }
+    assert!(!project.join("generated").exists());
+}
+
 /// A package choosing `comline.call@3` and `comline.handshake@2` takes its wire numbers
 /// and the rest of its facts from its build history: generating before a
 /// build, or after the schemas changed since one, is refused with what to
