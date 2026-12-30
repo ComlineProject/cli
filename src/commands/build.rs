@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use comline_codegen::sets;
 use comline_codegen::targets::{self, Package};
 use comline_codegen::Registry;
 use comline_codegen_pipeline::generate::{live_provenance, live_schemas, with_settings};
@@ -279,6 +280,7 @@ fn check_declared(context: &ProjectContext, registry: &Registry) -> eyre::Result
             dependency_configs: &context.dependency_configs,
             schemas: &schemas,
             provenance: &provenance,
+            connection_sets: &sets::live(context),
         },
     );
     let mut problems = findings.problems;

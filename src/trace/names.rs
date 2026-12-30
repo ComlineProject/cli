@@ -12,7 +12,7 @@ use std::rc::Rc;
 use comline_codegen::config::{self, ComlineToml, DeclaredLang, Overrides, ResolvedTarget};
 use comline_codegen::protocol::GenerateRequest;
 use comline_codegen::request::{self, PackageVersion};
-use comline_codegen::{connections, facts, stdlib};
+use comline_codegen::{connections, facts, sets, stdlib};
 use comline_codegen_pipeline::versions::{facts_for, version_from_commit, FactsSource};
 use comline_core::package::build::cas::storage::Hash;
 use comline_core::package::build::compile_package_without_fetching;
@@ -159,6 +159,7 @@ fn working_tree(package: &Path) -> Result<Vec<(u64, Rc<Schemas>)>> {
         provenance: &provenance,
         config: units,
         declared_wire: &declared_wire,
+        connection_sets: &sets::live(&context),
     };
     schemas_of(package, &version, |request| {
         facts_for(package, &context, request, &FactsSource::WorkingTree)
