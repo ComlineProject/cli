@@ -24,7 +24,7 @@ pub struct Move {
     pub version: String,
 }
 
-pub fn run(work_dir: &Path, name: &str, to: Option<Move>, accept_unverified: bool) -> Result<()> {
+pub fn run(work_dir: &Path, name: &str, to: Option<Move>, accept_waivers: bool) -> Result<()> {
     ensure_package(work_dir)?;
 
     let manifest_path = work_dir.join("config.idp");
@@ -88,19 +88,19 @@ pub fn run(work_dir: &Path, name: &str, to: Option<Move>, accept_unverified: boo
     if resolved.is_err() {
         let mut wanted = match dependency.package_dir(work_dir) {
             Some(dir) if dir.join("config.idp").exists() => {
-                accept::unverified_in(&dir, name).unwrap_or_default()
+                accept::waivers_in(&dir, name).unwrap_or_default()
             }
             _ => vec![],
         };
         // What the entry already satisfies stays as written, a set included.
-        wanted.retain(|p| !accept::satisfied(&dependency.accept_unverified, p));
+        wanted.retain(|p| !accept::satisfied(&dependency.accept_waivers, p));
         if !wanted.is_empty() {
             if !accept::decide(
                 name,
                 &wanted,
-                &dependency.accept_unverified,
-                accept_unverified,
-                "--accept-unverified",
+                &dependency.accept_waivers,
+                accept_waivers,
+                "--accept-waivers",
             )? {
                 ui::note(format!(
                     "Not accepted: {name} wasn't pinned, config.idp is unchanged"
@@ -109,7 +109,7 @@ pub fn run(work_dir: &Path, name: &str, to: Option<Move>, accept_unverified: boo
             }
             for p in wanted {
                 let entry = p.entry();
-                dependency.accept_unverified.insert(p.protocol, entry);
+                dependency.accept_waivers.insert(p.protocol, entry);
             }
             resolved = resolve(&dependency);
         }
@@ -121,7 +121,7 @@ pub fn run(work_dir: &Path, name: &str, to: Option<Move>, accept_unverified: boo
 
     if old_hash.as_deref() == Some(new_hash.as_str())
         && to.is_none()
-        && dependency.accept_unverified == current.accept_unverified
+        && dependency.accept_waivers == current.accept_waivers
     {
         ui::success(format!(
             "{name} is already pinned to that content: config.idp is unchanged"
@@ -151,8 +151,8 @@ pub fn run(work_dir: &Path, name: &str, to: Option<Move>, accept_unverified: boo
     if let Some(to) = &to {
         ui::detail(format!("moved to {} ({})", to.commit, to.version));
     }
-    if dependency.accept_unverified != current.accept_unverified {
-        ui::detail("accept_unverified updated");
+    if dependency.accept_waivers != current.accept_waivers {
+        ui::detail("accept_waivers updated");
     }
     Ok(())
 }
@@ -180,7 +180,7 @@ fn set_hash(dependency: &mut DependencyConfig, value: Option<String>) {
 }
 
 /// `manifest` with `after`'s `hash` (and, if moved, `commit` and `version`;
-/// and `accept_unverified`, if it changed) written into `before`'s entry.
+/// and `accept_waivers`, if it changed) written into `before`'s entry.
 fn with_pin(
     manifest: &str,
     before: &DependencyConfig,
@@ -210,8 +210,8 @@ fn with_pin(
     if let Some(hash) = after.declared_hash() {
         text = with_field(&text, &after.name, "hash", hash)?;
     }
-    if after.accept_unverified != before.accept_unverified {
-        text = with_acceptance(&text, &after.name, &after.accept_unverified)?;
+    if after.accept_waivers != before.accept_waivers {
+        text = with_acceptance(&text, &after.name, &after.accept_waivers)?;
     }
     Ok(text)
 }
@@ -236,7 +236,7 @@ fn verify(
         } else {
             old
         };
-        if new.accept_unverified != expected.accept_unverified
+        if new.accept_waivers != expected.accept_waivers
             || format!("{:?}", new.source) != format!("{:?}", expected.source)
         {
             return Err(format!("`{}` reads back differently", old.name));

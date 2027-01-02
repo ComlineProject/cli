@@ -19,7 +19,7 @@ use comline_core::compat::{self, PackageFacts};
 use comline_core::inspect::{
     self, Acceptance, ChainMarker, ChainRow, Choice, ProtocolSummary, Source,
 };
-use comline_core::schema::ir::unverified::chain::text::MAX_SHOWN;
+use comline_core::schema::ir::waiver::chain::text::MAX_SHOWN;
 use miette::{IntoDiagnostic, Result};
 
 use crate::commands::{core_err, locate};
@@ -210,10 +210,10 @@ pub fn render(p: &ProtocolSummary, plain: bool) -> String {
         );
     }
     let reason = p.guarantees.iter().find_map(|g| g.reason.as_deref());
-    if p.unverified {
+    if p.waives {
         match reason {
-            Some(reason) => out += &format!("  {:<10} \"{reason}\"\n", "unverified"),
-            None => out += &format!("  {:<10} (no reason given)\n", "unverified"),
+            Some(reason) => out += &format!("  {:<10} \"{reason}\"\n", "waiver"),
+            None => out += &format!("  {:<10} (no reason given)\n", "waiver"),
         }
     }
 
@@ -455,7 +455,7 @@ fn package_state(chain: &ChainRow, index: usize) -> String {
 fn marker_site(marker: &ChainMarker) -> String {
     let path = &marker.path;
     match marker.scope.as_str() {
-        "package" => "the package's `unverified`".to_string(),
+        "package" => "the package's `waives`".to_string(),
         "protocol" => format!("protocol `{path}`"),
         "function" => format!("function `{path}`"),
         "argument" => match path.split_once('(') {

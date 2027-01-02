@@ -5,7 +5,7 @@ use comline_core::package::build::VersionBump;
 use comline_core::package::config::ir::diff::{ConfigChange, ConfigChanges};
 use comline_core::package::config::ir::frozen::ProvenGenerator;
 use comline_core::schema::ir::diff::{BreakingChange, Modification, NewFeature, SchemaChanges};
-use comline_core::schema::ir::unverified;
+use comline_core::schema::ir::waiver;
 
 use crate::ui;
 
@@ -396,7 +396,7 @@ fn breaking_line(change: &BreakingChange) -> String {
             "-",
             format!(
                 "`{target}` now gives up {}",
-                unverified::describe(guarantees)
+                waiver::describe(guarantees)
             ),
         ),
     }
@@ -499,10 +499,7 @@ fn feature_line(feature: &NewFeature) -> String {
         NewFeature::RestoredGuarantees { target, guarantees } => mark(
             "🔒",
             "+",
-            format!(
-                "`{target}` keeps {} again",
-                unverified::describe(guarantees)
-            ),
+            format!("`{target}` keeps {} again", waiver::describe(guarantees)),
         ),
     }
 }

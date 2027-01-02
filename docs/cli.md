@@ -391,7 +391,7 @@ namespaces), `2` if the directory is not a Comline package.
 ### `comline deps pin`
 
 ```
-comline deps pin <name> [--commit <sha> --version <version>] [--accept-unverified]
+comline deps pin <name> [--commit <sha> --version <version>] [--accept-waivers]
 ```
 
 Pin a dependency's `hash` to the content it has now. For a dependency that
@@ -407,8 +407,8 @@ nothing.
 
 - `--commit <sha> --version <version>` — move a git dependency to another
   commit in the same step (both together, git dependencies only).
-- `--accept-unverified` — if the new content gives up more through
-  `@unverified` than the entry already accepts, what it gives up is shown and,
+- `--accept-waivers` — if the new content gives up more through
+  `@waives` than the entry already accepts, what it gives up is shown and,
   on a terminal, you are asked to accept it; without a terminal this flag
   accepts it. The same steps as `deps add`. Nothing is written unless it's
   accepted.
@@ -438,7 +438,7 @@ comline deps list [--json]
 
 One line per dependency in `config.idp`: its name, where it comes from (a path,
 or a git URI at a short commit and its version), what its hash is pinned to
-(`unpinned` if there is none), and what `accept_unverified` accepts of it, if
+(`unpinned` if there is none), and what `accept_waivers` accepts of it, if
 anything.
 
 ```
@@ -455,7 +455,7 @@ the file says, not whether the dependency still matches it (that's `check`).
 `--json` prints the same as `{ "dependencies": [...] }` on stdout, one object
 per dependency with the full values: `name`, `source` (`{ "kind": "path",
 "path" }` or `{ "kind": "git", "uri", "commit", "version" }`), `hash` (`null` if
-unpinned), and `accept_unverified` (each accepted protocol with its guarantees,
+unpinned), and `accept_waivers` (each accepted protocol with its guarantees,
 as `config.idp` names them). With none declared the text report is empty and
 the JSON's list is `[]`.
 
@@ -1141,9 +1141,9 @@ resolves to, with their parameters and where each came from:
 Then one row per guarantee (schema agreement, wire agreement, wire
 conformance, version honesty), held or given up. A given-up row says why, and
 whether it has been accepted. A dependency's protocol is accepted by this
-package's `accept_unverified`. Who accepts this package's own protocols isn't
+package's `accept_waivers`. Who accepts this package's own protocols isn't
 known here: each consumer does that in its own `config.idp`. A protocol's
-`@unverified` reason is in its header.
+`@waives` reason is in its header.
 
 Wire conformance is held for a custom format or envelope that ships vectors.
 Its row then says so, and that no run of an implementation is recorded: vectors
@@ -1156,7 +1156,7 @@ protocol api::Legacy (shop)
   format     json@1                   JSON-RPC's format
   envelope   jsonrpc@1 (method_names = qualified) from @envelope
   handshake  none                     from @handshake
-  unverified "the 2009 gateway can't run a handshake"
+  waiver     "the 2009 gateway can't run a handshake"
 
   schema agreement       given up
       because handshake `none`
