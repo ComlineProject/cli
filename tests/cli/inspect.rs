@@ -18,7 +18,8 @@ fn package(dir: &Path, config: &str, schema: &str) {
     fs::write(dir.join("src/api.ids"), schema).unwrap();
 }
 
-const ALLOW: &str = "settings = { annotations = { unverified = { allowed = true } envelope = { allowed = true } } }\n";
+const ALLOW: &str =
+    "settings = { annotations = { waives = { allowed = true } envelope = { allowed = true } } }\n";
 
 fn shop(temp: &Path) -> std::path::PathBuf {
     let shop = temp.join("shop");
@@ -28,7 +29,7 @@ fn shop(temp: &Path) -> std::path::PathBuf {
         "protocol Orders {\n    function place(id: u64) -> bool;\n}\n\n\
          @envelope = { name = \"jsonrpc\", method_names = \"qualified\" }\n\
          @handshake = \"none\"\n\
-         @unverified = \"the 2009 gateway can't run a handshake\"\n\
+         @waives = \"the 2009 gateway can't run a handshake\"\n\
          protocol Legacy {\n    function ping();\n}\n",
     );
     shop
@@ -64,7 +65,7 @@ protocol api::Legacy (shop)
   format     json@1                   JSON-RPC's format
   envelope   jsonrpc@1 (method_names = qualified) from @envelope
   handshake  none                     from @handshake
-  unverified \"the 2009 gateway can't run a handshake\"
+  waiver     \"the 2009 gateway can't run a handshake\"
 
   schema agreement       given up
       because handshake `none`
@@ -180,13 +181,13 @@ fn a_dependencys_protocol_shows_who_accepted_it() {
     package(
         &temp.path().join("billing"),
         &format!("wire = {{ handshake = \"none\" }}\n{ALLOW}"),
-        "@unverified = \"checked out of band\"\nprotocol Billing {\n    function charge();\n}\n",
+        "@waives = \"checked out of band\"\nprotocol Billing {\n    function charge();\n}\n",
     );
     let app = temp.path().join("app");
     package(
         &app,
         "dependencies = {\n    billing = {\n        path = \"../billing\"\n        \
-         accept_unverified = { Billing = [\"schema_agreement\", \"wire_agreement\"] }\n    }\n}\n",
+         accept_waivers = { Billing = [\"schema_agreement\", \"wire_agreement\"] }\n    }\n}\n",
         "struct A {\n    x: u32\n}\n",
     );
 
@@ -256,7 +257,7 @@ fn three(temp: &Path, c: &str) -> std::path::PathBuf {
         &temp.join("a"),
         1,
         ALLOW,
-        "@unverified(bounded_size = \"legacy gateway, sized by the gateway\")\n\
+        "@waives(bounded_size = \"legacy gateway, sized by the gateway\")\n\
          type Blob = u8[]\n",
     );
     identified(
@@ -264,7 +265,7 @@ fn three(temp: &Path, c: &str) -> std::path::PathBuf {
         2,
         &format!("dependencies = {{\n    a = {{ path = \"../a\" }}\n}}\n{ALLOW}"),
         "use a::api::Blob\n\nstruct Upload {\n    \
-         @unverified(bounded_size = \"uploads pass through whatever a gives us\")\n    \
+         @waives(bounded_size = \"uploads pass through whatever a gives us\")\n    \
          data: Blob\n}\n",
     );
     let c_dir = temp.join("c");
@@ -278,7 +279,7 @@ fn three(temp: &Path, c: &str) -> std::path::PathBuf {
 }
 
 const ORDERS: &str = "use b::api::Upload\n\nstruct Order {\n    \
-     @unverified(bounded_size = \"orders carry uploads as they are\")\n    \
+     @waives(bounded_size = \"orders carry uploads as they are\")\n    \
      blob: Upload\n}\n\n\
      protocol Orders {\n    function send(o: Order);\n}\n";
 

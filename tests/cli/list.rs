@@ -67,13 +67,13 @@ fn json_has_every_dependency_in_full() {
                     "name": "scratch",
                     "source": { "kind": "path", "path": "../scratch" },
                     "hash": null,
-                    "accept_unverified": {},
+                    "accept_waivers": {},
                 },
                 {
                     "name": "shared",
                     "source": { "kind": "path", "path": "../shared" },
                     "hash": hash,
-                    "accept_unverified": {},
+                    "accept_waivers": {},
                 },
             ]
         })
@@ -89,19 +89,15 @@ fn shows_what_is_accepted() {
     fs::write(
         billing.join("config.idp"),
         "congregation billing\nspecification_version = 1\n\
-         settings = { annotations = { unverified = { allowed = true } } }\n",
+         settings = { annotations = { waives = { allowed = true } } }\n",
     )
     .unwrap();
     fs::write(
         billing.join("src/api.ids"),
-        "@handshake = \"none\"\n@unverified = \"the 2009 gateway\"\nprotocol Billing {\n    function ping();\n}\n",
+        "@handshake = \"none\"\n@waives = \"the 2009 gateway\"\nprotocol Billing {\n    function ping();\n}\n",
     )
     .unwrap();
-    comline(
-        &project,
-        &["deps", "add", "../billing", "--accept-unverified"],
-    )
-    .success();
+    comline(&project, &["deps", "add", "../billing", "--accept-waivers"]).success();
 
     comline(&project, &["--plain", "deps", "list"])
         .success()
@@ -111,7 +107,7 @@ fn shows_what_is_accepted() {
     let assert = comline(&project, &["deps", "list", "--json"]).success();
     let report: serde_json::Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
     assert_eq!(
-        report["dependencies"][0]["accept_unverified"],
+        report["dependencies"][0]["accept_waivers"],
         serde_json::json!({ "Billing": ["schema_agreement", "wire_agreement"] })
     );
 }

@@ -162,7 +162,7 @@ fn verify(updated: &str, before: &[DependencyConfig], name: &str) -> Result<(), 
         let Some(new) = after.iter().find(|d| d.name == old.name) else {
             return Err(format!("`{}` isn't read back", old.name));
         };
-        if new.accept_unverified != old.accept_unverified
+        if new.accept_waivers != old.accept_waivers
             || format!("{:?}", new.source) != format!("{:?}", old.source)
         {
             return Err(format!("`{}` reads back differently", old.name));

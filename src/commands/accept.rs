@@ -1,5 +1,5 @@
-//! `comline deps accept` — accept what a dependency's `@unverified` protocols give
-//! up, by writing `accept_unverified` into its `config.idp` entry.
+//! `comline deps accept` — accept what a dependency's `@waives` protocols give
+//! up, by writing `accept_waivers` into its `config.idp` entry.
 //!
 //! What's written is pinned to the chain to each cause (core#317): so that a
 //! new cause behind a guarantee already accepted asks again. Accepting is a
@@ -17,9 +17,9 @@ use comline_core::package::config::dependency::DependencyConfig;
 use comline_core::package::config::edit::{self, with_acceptance};
 use comline_core::package::deps;
 use comline_core::schema::ir::frozen::unit::Guarantee;
-use comline_core::schema::ir::unverified;
-use comline_core::schema::ir::unverified::chain::text;
-use comline_core::schema::ir::unverified::pin::{self, Acceptance, Live, Pins};
+use comline_core::schema::ir::waiver;
+use comline_core::schema::ir::waiver::chain::text;
+use comline_core::schema::ir::waiver::pin::{self, Acceptance, Live, Pins};
 use miette::{IntoDiagnostic, Result, WrapErr};
 
 use crate::commands::add::declared_dependencies;
@@ -27,9 +27,9 @@ use crate::commands::{core_err, ensure_package};
 use crate::error::CliError;
 use crate::ui;
 
-/// One `@unverified` protocol in a dependency, as its own build froze it.
+/// One `@waives` protocol in a dependency, as its own build froze it.
 #[derive(Debug, Clone)]
-pub struct Unverified {
+pub struct ProtocolWaivers {
     pub protocol: String,
     pub set: Vec<Guarantee>,
     pub reason: Option<String>,
@@ -42,7 +42,7 @@ pub struct Unverified {
     pub blocked: Option<String>,
 }
 
-impl Unverified {
+impl ProtocolWaivers {
     /// What `config.idp` would hold for it: each guarantee with its chains.
     pub fn pins(&self) -> Pins {
         self.live.as_ref().map(Live::pins).unwrap_or_default()
@@ -54,10 +54,10 @@ impl Unverified {
     }
 }
 
-/// What a dependency's package gives up: every `@unverified` protocol in it,
+/// What a dependency's package gives up: every `@waives` protocol in it,
 /// compiled as its own package (with its own settings and defaults), with the
 /// chains to each cause named as the consumer names the dependency (`alias`).
-pub fn unverified_in(package_dir: &Path, alias: &str) -> Result<Vec<Unverified>> {
+pub fn waivers_in(package_dir: &Path, alias: &str) -> Result<Vec<ProtocolWaivers>> {
     let compile = || comline_core::package::build::compile_package(package_dir);
     let context = quietly(compile).map_err(|e| core_err("couldn't compile the dependency", e))?;
     let mut found = Vec::new();
@@ -67,14 +67,14 @@ pub fn unverified_in(package_dir: &Path, alias: &str) -> Result<Vec<Unverified>>
         let Some(units) = frozen.as_ref() else {
             continue;
         };
-        for (protocol, set, reason) in unverified::protocols(units) {
+        for (protocol, set, reason) in waiver::protocols(units) {
             let chains = context.protocol_chains_as(&schema.namespace, protocol, Some(alias));
             let live = chains.as_ref().map(|chains| pin::live(chains, alias));
             // Judged against its own pins, core has something to say only of
             // what can't be pinned: nothing to see, too many, unseen.
             let own = live.as_ref().map(Live::pins).unwrap_or_default();
             let blocked = pin::judge(alias, protocol, set, chains.as_ref(), &own).refusal;
-            found.push(Unverified {
+            found.push(ProtocolWaivers {
                 protocol: protocol.to_string(),
                 set: set.to_vec(),
                 reason,
@@ -103,10 +103,10 @@ pub fn quietly<T>(f: impl FnOnce() -> T) -> T {
 /// `accepted` is what `config.idp` holds now: a chain it doesn't pin is shown
 /// as new, an entry in the set form says it is pinned from now on, and a pin
 /// for a chain no longer given up says it is dropped. What can't be accepted
-/// at all ([`Unverified::blocked`]) is refused before anyone is asked.
+/// at all ([`ProtocolWaivers::blocked`]) is refused before anyone is asked.
 pub fn decide(
     dependency: &str,
-    protocols: &[Unverified],
+    protocols: &[ProtocolWaivers],
     accepted: &BTreeMap<String, Acceptance>,
     yes: bool,
     flag: &'static str,
@@ -115,7 +115,7 @@ pub fn decide(
         return Err(miette::miette!("{dependency} can't be accepted: {reason}"));
     }
     ui::warn(format!(
-        "{dependency} has {} unverified protocol{}:",
+        "{dependency} has {} protocol{} with a waiver:",
         protocols.len(),
         if protocols.len() == 1 { "" } else { "s" }
     ));
@@ -128,7 +128,7 @@ pub fn decide(
         ui::detail(format!(
             "{} gives up {}{reason}",
             p.protocol,
-            unverified::describe(&p.set)
+            waiver::describe(&p.set)
         ));
         for line in chain_lines(p, accepted.get(&p.protocol)) {
             ui::detail(format!("  {line}"));
@@ -157,7 +157,7 @@ const SHOWN: usize = text::MAX_SHOWN;
 /// The chains `p` gives up through, as they will be written, under what it
 /// gives up: each with its guarantee, the new ones marked where `held` (what
 /// `config.idp` holds) pins others, and what the entry says about itself.
-fn chain_lines(p: &Unverified, held: Option<&Acceptance>) -> Vec<String> {
+fn chain_lines(p: &ProtocolWaivers, held: Option<&Acceptance>) -> Vec<String> {
     let Some(live) = &p.live else {
         return vec![];
     };
@@ -231,7 +231,7 @@ fn chain_lines(p: &Unverified, held: Option<&Acceptance>) -> Vec<String> {
 /// nothing to write. An entry in the set form isn't that (it is rewritten as
 /// pins), and neither is one with a pin the protocol no longer needs (it is
 /// trimmed).
-pub fn already_accepted(accepted: &BTreeMap<String, Acceptance>, p: &Unverified) -> bool {
+pub fn already_accepted(accepted: &BTreeMap<String, Acceptance>, p: &ProtocolWaivers) -> bool {
     p.live.is_some()
         && matches!(accepted.get(&p.protocol), Some(Acceptance::Pinned(pins)) if *pins == p.pins())
 }
@@ -239,7 +239,7 @@ pub fn already_accepted(accepted: &BTreeMap<String, Acceptance>, p: &Unverified)
 /// Whether what `accepted` holds is enough for the build as it stands: the
 /// set `p` gives up, or a pin for each of its chains. Not the same as
 /// [`already_accepted`]: a set that matches builds, and a stale pin does too.
-pub fn satisfied(accepted: &BTreeMap<String, Acceptance>, p: &Unverified) -> bool {
+pub fn satisfied(accepted: &BTreeMap<String, Acceptance>, p: &ProtocolWaivers) -> bool {
     match accepted.get(&p.protocol) {
         Some(Acceptance::Set(set)) => *set == p.set,
         Some(Acceptance::Pinned(pins)) => {
@@ -278,16 +278,16 @@ pub fn run(work_dir: &Path, target: &str, yes: bool) -> Result<()> {
     };
 
     ui::step(format!("Checking {name}{}", ui::at_path(work_dir)));
-    let mut wanted = unverified_in(&dir, name)?;
+    let mut wanted = waivers_in(&dir, name)?;
     if let Some(protocol) = only {
         wanted.retain(|p| p.protocol == protocol);
         if wanted.is_empty() {
             return Err(miette::miette!(
-                "`{name}` has no unverified protocol `{protocol}`"
+                "`{name}` has no protocol `{protocol}` with a waiver"
             ));
         }
     }
-    wanted.retain(|p| !already_accepted(&dependency.accept_unverified, p));
+    wanted.retain(|p| !already_accepted(&dependency.accept_waivers, p));
     if wanted.is_empty() {
         ui::success(format!(
             "Nothing to accept: {target} is already accepted as it stands"
@@ -295,7 +295,7 @@ pub fn run(work_dir: &Path, target: &str, yes: bool) -> Result<()> {
         return Ok(());
     }
 
-    if !decide(name, &wanted, &dependency.accept_unverified, yes, "--yes")? {
+    if !decide(name, &wanted, &dependency.accept_waivers, yes, "--yes")? {
         ui::note("Not accepted: config.idp is unchanged");
         return Ok(());
     }
@@ -303,7 +303,7 @@ pub fn run(work_dir: &Path, target: &str, yes: bool) -> Result<()> {
     // Each protocol asked about is written as pins, whatever it held: nothing,
     // the set form, or pins of what it gave up before. The others stay as
     // written.
-    let mut accepted = dependency.accept_unverified.clone();
+    let mut accepted = dependency.accept_waivers.clone();
     for p in &wanted {
         accepted.insert(p.protocol.clone(), p.entry());
     }
@@ -312,14 +312,14 @@ pub fn run(work_dir: &Path, target: &str, yes: bool) -> Result<()> {
         .map_err(|problem| {
             miette::miette!(
                 "couldn't write the acceptance into config.idp safely ({problem}); add it to \
-                 `{name}`'s entry by hand:\n    accept_unverified = {}",
+                 `{name}`'s entry by hand:\n    accept_waivers = {}",
                 edit::acceptance(&accepted, "    ")
             )
         })?;
 
     // The edit reads back; check it now resolves as the build will.
     let mut check = dependency.clone();
-    check.accept_unverified = accepted.clone();
+    check.accept_waivers = accepted.clone();
     quietly(|| deps::resolve(&check, work_dir))
         .map_err(|e| core_err("the dependency still doesn't resolve", e))?;
 
@@ -353,9 +353,9 @@ fn verify(
         let expected = if old.name == name {
             accepted
         } else {
-            &old.accept_unverified
+            &old.accept_waivers
         };
-        if &new.accept_unverified != expected
+        if &new.accept_waivers != expected
             || format!("{:?}", new.source) != format!("{:?}", old.source)
         {
             return Err(format!("`{}` reads back differently", old.name));
@@ -377,14 +377,14 @@ mod tests {
         )])
     }
 
-    use comline_core::schema::ir::unverified::chain::{
+    use comline_core::schema::ir::waiver::chain::{
         Chain, ChainCause, Chains, Hop, PackageLink, PackageRef,
     };
 
     /// A protocol of `billing` that gives up `bounded_size` through a field of
     /// `Order` for each name in `members`, and `schema_agreement` through the
     /// package's handshake where `handshake`.
-    fn gives_up(members: &[&str], handshake: bool) -> Unverified {
+    fn gives_up(members: &[&str], handshake: bool) -> ProtocolWaivers {
         let link = |origin| PackageLink {
             package: PackageRef::named("billing", None),
             asked: true,
@@ -425,7 +425,7 @@ mod tests {
         if !members.is_empty() {
             set.push(Guarantee::BoundedSize);
         }
-        Unverified {
+        ProtocolWaivers {
             protocol: "Orders".to_string(),
             set,
             reason: Some("\"the gateway\"".to_string()),
@@ -449,7 +449,7 @@ mod tests {
         assert_eq!(
             updated,
             format!(
-                "{HEAD}dependencies = {{\n    billing = {{\n        path = \"../billing\"\n        accept_unverified = {{\n            Orders = {{\n                schema_agreement = [[\"handshake = none\"]]\n                bounded_size = [\n                    [billing::api::Order.memo],\n                    [billing::api::Order.note]\n                ]\n            }}\n        }}\n    }}\n}}\n"
+                "{HEAD}dependencies = {{\n    billing = {{\n        path = \"../billing\"\n        accept_waivers = {{\n            Orders = {{\n                schema_agreement = [[\"handshake = none\"]]\n                bounded_size = [\n                    [billing::api::Order.memo],\n                    [billing::api::Order.note]\n                ]\n            }}\n        }}\n    }}\n}}\n"
             )
         );
         // What is written reads back as what was meant, and a second write
@@ -470,13 +470,13 @@ mod tests {
         );
         accepted.insert(p.protocol.clone(), p.entry());
         let before = format!(
-            "{HEAD}dependencies = {{\n    billing = {{\n        path = \"../billing\"\n        accept_unverified = {{ Orders = [\"bounded_size\"] Ledger = [\"schema_agreement\"] }}\n    }}\n}}\n"
+            "{HEAD}dependencies = {{\n    billing = {{\n        path = \"../billing\"\n        accept_waivers = {{ Orders = [\"bounded_size\"] Ledger = [\"schema_agreement\"] }}\n    }}\n}}\n"
         );
         let updated = with_acceptance(&before, "billing", &accepted).unwrap();
         assert_eq!(
             updated,
             format!(
-                "{HEAD}dependencies = {{\n    billing = {{\n        path = \"../billing\"\n        accept_unverified = {{\n            Ledger = [\"schema_agreement\"]\n            Orders = {{\n                bounded_size = [[billing::api::Order.note]]\n            }}\n        }}\n    }}\n}}\n"
+                "{HEAD}dependencies = {{\n    billing = {{\n        path = \"../billing\"\n        accept_waivers = {{\n            Ledger = [\"schema_agreement\"]\n            Orders = {{\n                bounded_size = [[billing::api::Order.note]]\n            }}\n        }}\n    }}\n}}\n"
             )
         );
         let declared = declared_dependencies(&before).unwrap();

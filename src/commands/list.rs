@@ -11,8 +11,8 @@ use std::path::Path;
 
 use comline_core::package::config::dependency::{DependencyConfig, DependencySource};
 use comline_core::schema::ir::frozen::unit::Guarantee;
-use comline_core::schema::ir::unverified;
-use comline_core::schema::ir::unverified::pin::Acceptance;
+use comline_core::schema::ir::waiver;
+use comline_core::schema::ir::waiver::pin::Acceptance;
 use miette::{IntoDiagnostic, Result, WrapErr};
 use serde_json::json;
 
@@ -65,7 +65,7 @@ pub fn render(declared: &[DependencyConfig]) -> String {
                 d.name.clone(),
                 source_text(&d.source),
                 d.declared_hash().map_or("unpinned".to_string(), short_hash),
-                accepted_text(&d.accept_unverified),
+                accepted_text(&d.accept_waivers),
             ]
         })
         .collect();
@@ -121,7 +121,7 @@ fn accepted_text(accepted: &BTreeMap<String, Acceptance>) -> String {
         .iter()
         .map(|(protocol, entry)| match guarantees(entry).as_slice() {
             [] => format!("{protocol} (nothing)"),
-            set => format!("{protocol} ({})", unverified::describe(set)),
+            set => format!("{protocol} ({})", waiver::describe(set)),
         })
         .collect();
     format!("accepts {}", protocols.join(", "))
@@ -150,7 +150,7 @@ fn as_json(dependency: &DependencyConfig) -> serde_json::Value {
         }
     };
     let accepted: BTreeMap<&str, Vec<&str>> = dependency
-        .accept_unverified
+        .accept_waivers
         .iter()
         .map(|(protocol, entry)| {
             (
@@ -163,7 +163,7 @@ fn as_json(dependency: &DependencyConfig) -> serde_json::Value {
         "name": dependency.name,
         "source": source,
         "hash": dependency.declared_hash(),
-        "accept_unverified": accepted,
+        "accept_waivers": accepted,
     })
 }
 

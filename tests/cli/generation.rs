@@ -1091,7 +1091,7 @@ fn acme_and_app(root: &std::path::Path, map: &str) -> std::path::PathBuf {
     .unwrap();
     fs::write(acme.join("lines.json"), LINES_PROFILE).unwrap();
     // Vectors beside the profile: without them, a protocol over the envelope
-    // gives up wire conformance and needs `@unverified` (core#148).
+    // gives up wire conformance and needs `@waives` (core#148).
     fs::write(
         acme.join("lines.vectors.json"),
         include_str!("../fixtures/conformance_package/profiles/lines.vectors.json"),

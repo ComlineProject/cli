@@ -338,13 +338,13 @@ fn run(cli: Cli) -> Result<()> {
                 version,
                 no_hash,
                 yes,
-                accept_unverified,
+                accept_waivers,
             } => {
                 let source = commands::add::Source::from_args(dir, git, commit, version)?;
                 let options = commands::add::Options {
                     pin: !no_hash,
                     yes,
-                    accept_unverified,
+                    accept_waivers,
                 };
                 commands::add::run(&work_dir, source, options)
             }
@@ -353,13 +353,13 @@ fn run(cli: Cli) -> Result<()> {
                 name,
                 commit,
                 version,
-                accept_unverified,
+                accept_waivers,
             } => {
                 // clap makes them come together.
                 let to = commit
                     .zip(version)
                     .map(|(commit, version)| commands::pin::Move { commit, version });
-                commands::pin::run(&work_dir, &name, to, accept_unverified)
+                commands::pin::run(&work_dir, &name, to, accept_waivers)
             }
             DepsCommand::List { json } => commands::list::run(&work_dir, config, json),
             DepsCommand::Remove { name, dry_run } => {

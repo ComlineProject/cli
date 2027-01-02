@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use comline_core::package::config::dependency::{DependencyConfig, DependencySource};
-use comline_core::package::config::edit::{self, ACCEPT_UNVERIFIED};
+use comline_core::package::config::edit::{self, ACCEPT_WAIVERS};
 use comline_core::package::config::idl::grammar as config_grammar;
 use comline_core::package::deps;
 use comline_core::package::layout::SCHEMAS_DIR;
@@ -70,14 +70,14 @@ pub struct Options {
     pub pin: bool,
     /// Whether a git dependency is added without asking.
     pub yes: bool,
-    pub accept_unverified: bool,
+    pub accept_waivers: bool,
 }
 
 pub fn run(work_dir: &Path, source: Source, options: Options) -> Result<()> {
     let Options {
         pin,
         yes,
-        accept_unverified,
+        accept_waivers,
     } = options;
     ensure_package(work_dir)?;
 
@@ -104,7 +104,7 @@ pub fn run(work_dir: &Path, source: Source, options: Options) -> Result<()> {
             Source::Path(dir) => package_name(&work_dir.join(dir))?,
             Source::Git { uri, .. } => uri.clone(),
         },
-        accept_unverified: Default::default(),
+        accept_waivers: Default::default(),
         source: match &source {
             Source::Path(dir) => DependencySource::Path {
                 path: dir.clone(),
@@ -170,16 +170,16 @@ pub fn run(work_dir: &Path, source: Source, options: Options) -> Result<()> {
     let name = dependency.name.clone();
     let name = name.as_str();
 
-    // A dependency with `@unverified` protocols resolves only once they're
+    // A dependency with `@waives` protocols resolves only once they're
     // accepted.
-    let unverified = match dependency.package_dir(work_dir) {
+    let waivers = match dependency.package_dir(work_dir) {
         Some(dir) if resolved.is_err() && dir.join("config.idp").exists() => {
-            accept::unverified_in(&dir, name).unwrap_or_default()
+            accept::waivers_in(&dir, name).unwrap_or_default()
         }
         _ => vec![],
     };
     let unresolved = |e| core_err("couldn't resolve the dependency", e);
-    if resolved.is_err() && unverified.is_empty() {
+    if resolved.is_err() && waivers.is_empty() {
         // One that can't be added isn't worth a question.
         return resolved.map(drop).map_err(unresolved);
     }
@@ -205,19 +205,13 @@ pub fn run(work_dir: &Path, source: Source, options: Options) -> Result<()> {
     }
 
     // Show what the protocols give up and ask, then try again.
-    if !unverified.is_empty() {
+    if !waivers.is_empty() {
         let held = Default::default();
-        if !accept::decide(
-            name,
-            &unverified,
-            &held,
-            accept_unverified,
-            "--accept-unverified",
-        )? {
+        if !accept::decide(name, &waivers, &held, accept_waivers, "--accept-waivers")? {
             ui::note(format!("Not accepted: {name} wasn't added"));
             return Ok(());
         }
-        dependency.accept_unverified = unverified
+        dependency.accept_waivers = waivers
             .into_iter()
             .map(|p| {
                 let entry = p.entry();
@@ -382,10 +376,10 @@ fn entry_fields(dependency: &DependencyConfig) -> Result<Vec<(&'static str, Stri
         fields.push(("hash", hash.to_string()));
     }
     let checked = fields.clone();
-    if !dependency.accept_unverified.is_empty() {
+    if !dependency.accept_waivers.is_empty() {
         fields.push((
-            ACCEPT_UNVERIFIED,
-            edit::acceptance(&dependency.accept_unverified, ""),
+            ACCEPT_WAIVERS,
+            edit::acceptance(&dependency.accept_waivers, ""),
         ));
     }
     if let Some((key, _)) = checked
@@ -405,7 +399,7 @@ fn entry_lines(name: &str, fields: &[(&str, String)], indent: &str, step: &str) 
     let mut lines = vec![format!("{indent}{name} = {{")];
     lines.extend(fields.iter().map(|(key, value)| match *key {
         // A pinned entry is a block: its lines are indented from the field's.
-        ACCEPT_UNVERIFIED => format!(
+        ACCEPT_WAIVERS => format!(
             "{indent}{step}{key} = {}",
             value.replace('\n', &format!("\n{indent}{step}"))
         ),
@@ -451,7 +445,7 @@ fn verify(
     };
     match same
         && added.declared_hash() == dependency.declared_hash()
-        && added.accept_unverified == dependency.accept_unverified
+        && added.accept_waivers == dependency.accept_waivers
     {
         true => Ok(()),
         false => Err("the entry reads back differently".to_string()),
@@ -474,7 +468,7 @@ mod tests {
             let before = declared_dependencies(&manifest).unwrap();
             let dependency = DependencyConfig {
                 name: "shared".to_string(),
-                accept_unverified: Default::default(),
+                accept_waivers: Default::default(),
                 source: DependencySource::Path { path: "../shared".into(), hash: Some("blake3:abc".to_string()) },
             };
             let updated = edit::with_dependency(&manifest, "shared", &entry_fields(&dependency).unwrap());

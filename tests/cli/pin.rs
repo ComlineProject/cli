@@ -166,20 +166,20 @@ fn it_refuses_what_it_cant_pin_and_leaves_config_idp_alone() {
     }
 }
 
-/// A package with `Billing` marked `@unverified`, as `accept.rs`'s.
-fn write_unverified_package(dir: &Path, protocols: &[&str]) {
+/// A package with `Billing` marked `@waives`, as `accept.rs`'s.
+fn write_package_with_waivers(dir: &Path, protocols: &[&str]) {
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(
         dir.join("config.idp"),
         "congregation billing\nspecification_version = 1\n\
-         settings = { annotations = { unverified = { allowed = true } } }\n",
+         settings = { annotations = { waives = { allowed = true } } }\n",
     )
     .unwrap();
     let schema: String = protocols
         .iter()
         .map(|p| {
             format!(
-                "@handshake = \"none\"\n@unverified = \"the 2009 gateway\"\n\
+                "@handshake = \"none\"\n@waives = \"the 2009 gateway\"\n\
                  protocol {p} {{\n    function ping();\n}}\n\n"
             )
         })
@@ -192,14 +192,10 @@ fn content_that_gives_up_more_needs_it_accepted() {
     let temp = tempfile::tempdir().unwrap();
     let project = fixture_project(temp.path());
     let billing = temp.path().join("billing");
-    write_unverified_package(&billing, &["Billing"]);
-    comline(
-        &project,
-        &["deps", "add", "../billing", "--accept-unverified"],
-    )
-    .success();
+    write_package_with_waivers(&billing, &["Billing"]);
+    comline(&project, &["deps", "add", "../billing", "--accept-waivers"]).success();
 
-    write_unverified_package(&billing, &["Billing", "Ledger"]);
+    write_package_with_waivers(&billing, &["Billing", "Ledger"]);
     let before = config(&project);
 
     // No terminal to ask: only what's new is shown, and nothing is written.
@@ -208,17 +204,17 @@ fn content_that_gives_up_more_needs_it_accepted() {
         .code(2)
         .stderr(predicate::str::contains("Ledger gives up"))
         .stderr(predicate::str::contains("Billing gives up").not())
-        .stderr(predicate::str::contains("--accept-unverified"));
+        .stderr(predicate::str::contains("--accept-waivers"));
     assert_eq!(config(&project), before);
 
-    comline(&project, &["deps", "pin", "billing", "--accept-unverified"])
+    comline(&project, &["deps", "pin", "billing", "--accept-waivers"])
         .success()
         .stderr(predicate::str::contains("Pinned billing in config.idp"))
-        .stderr(predicate::str::contains("accept_unverified updated"));
+        .stderr(predicate::str::contains("accept_waivers updated"));
     let after = config(&project);
     assert!(
         after.contains(
-            "accept_unverified = {\n            Billing = {\n                \
+            "accept_waivers = {\n            Billing = {\n                \
              schema_agreement = [[\"@handshake = none\"]]\n                \
              wire_agreement = [[\"@handshake = none\"]]\n            }\n            \
              Ledger = {\n                \

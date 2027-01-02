@@ -124,7 +124,7 @@ pub enum CliError {
     ResetConfirmationRequired,
 
     #[error(
-        "refusing to accept unverified protocols without confirmation: re-run in a terminal \
+        "refusing to accept waivers without confirmation: re-run in a terminal \
          to be asked, or pass `{flag}` to accept them"
     )]
     AcceptanceRequired { flag: &'static str },

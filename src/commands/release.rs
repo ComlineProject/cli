@@ -14,7 +14,7 @@ use comline_core::package::build::{self, ReleaseRequest, VersionBump};
 use comline_core::package::config::ir::context::ProjectContext;
 use comline_core::schema::ir::frozen::unit::FrozenUnit;
 use comline_core::schema::ir::frozen::unit_items;
-use comline_core::schema::ir::unverified;
+use comline_core::schema::ir::waiver;
 use miette::{IntoDiagnostic, Result};
 
 use crate::changes;
@@ -169,11 +169,11 @@ fn explain_stable(context: &ProjectContext, last_release: Option<&str>) {
                 }) => {
                     protocols.push(format!(
                         "{name} (handshake `{}`)",
-                        unverified::handshake(parameters)
+                        waiver::handshake(parameters)
                     ));
-                    let set = unverified::frozen_set(parameters);
+                    let set = waiver::frozen_set(parameters);
                     if !set.is_empty() {
-                        given_up.push(format!("{name} gives up {}", unverified::describe(set)));
+                        given_up.push(format!("{name} gives up {}", waiver::describe(set)));
                     }
                     (name, parameters)
                 }

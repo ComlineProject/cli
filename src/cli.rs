@@ -246,10 +246,10 @@ parameters, and where each came from: the protocol's own `@envelope` or \
 `@handshake`, the package's `wire.envelope` or `wire.handshake` in \
 `config.idp`, or core's default. Then every guarantee (schema agreement, wire agreement, wire \
 conformance, version honesty), held or given up, with the cause, the \
-`@unverified` reason, and whether it has been accepted. One that is held because a \
+`@waives` reason, and whether it has been accepted. One that is held because a \
 custom format or envelope ships vectors says that no run of an implementation is \
 recorded. A dependency's \
-protocol is accepted by this package's `accept_unverified`; who accepts this \
+protocol is accepted by this package's `accept_waivers`; who accepts this \
 package's own protocols isn't known here.
 
 Like `package check`, this never writes to `.comline/`. `--json` prints the same as \
@@ -874,9 +874,9 @@ A git dependency is somebody else's: once it's fetched, its repository, its comm
 the git dependencies it brings along are shown, and on a terminal you are asked whether \
 to add it; otherwise pass `--yes`. After that its pin protects it.
 
-If it has `@unverified` protocols, what each gives up is shown and, on a \
+If it has `@waives` protocols, what each gives up is shown and, on a \
 terminal, you are asked to accept it (see `comline deps accept`); otherwise pass \
-`--accept-unverified`. Nothing is written unless it's accepted.
+`--accept-waivers`. Nothing is written unless it's accepted.
 
 Examples:
   comline deps add ../shared-types
@@ -911,18 +911,18 @@ Examples:
         #[arg(long, requires = "git")]
         yes: bool,
 
-        /// Accept what its `@unverified` protocols give up without being asked
+        /// Accept what its `@waives` protocols give up without being asked
         #[arg(long)]
-        accept_unverified: bool,
+        accept_waivers: bool,
     },
 
-    /// Accept what a dependency's `@unverified` protocols give up
+    /// Accept what a dependency's `@waives` protocols give up
     #[command(long_about = "\
-A protocol marked `@unverified` gives up guarantees Comline otherwise gives its \
+A protocol marked `@waives` gives up guarantees Comline otherwise gives its \
 peers (a `none` handshake gives up schema and wire agreement), and a \
 package depending on it has to accept that in its own `config.idp`. What is \
 written is pinned to the chain to each cause: this shows what each protocol \
-gives up, why and through which chains, then writes `accept_unverified` into \
+gives up, why and through which chains, then writes `accept_waivers` into \
 the dependency's entry, a block like \
 `Billing = { bounded_size = [[billing::api::Order.blob]] }`. The rest of \
 `config.idp` is left as written, other protocols' entries included.
@@ -935,7 +935,7 @@ list of guarantees, is rewritten as pins when it is named here.
 Requires confirmation: on a terminal you are asked; otherwise pass `--yes`.
 
 Examples:
-  comline deps accept billing            every unverified protocol in `billing`
+  comline deps accept billing            every protocol with a waiver in `billing`
   comline deps accept billing::Billing   just `Billing`")]
     Accept {
         /// The dependency, or one protocol in it: `NAME` or `NAME::PROTOCOL`
@@ -958,9 +958,9 @@ The old and new hash are printed; if they're the same, nothing is written.
 `--commit` and `--version` (both, git dependencies only) move the dependency \
 to another commit in the same step.
 
-If the new content gives up more through `@unverified` than the entry already \
+If the new content gives up more through `@waives` than the entry already \
 accepts, what it gives up is shown and, on a terminal, you are asked to accept \
-it (see `comline deps accept`); otherwise pass `--accept-unverified`. Nothing \
+it (see `comline deps accept`); otherwise pass `--accept-waivers`. Nothing \
 is written unless it's accepted.
 
 Examples:
@@ -978,16 +978,16 @@ Examples:
         #[arg(long, value_name = "VERSION", requires = "commit")]
         version: Option<String>,
 
-        /// Accept what its `@unverified` protocols give up without being asked
+        /// Accept what its `@waives` protocols give up without being asked
         #[arg(long)]
-        accept_unverified: bool,
+        accept_waivers: bool,
     },
 
     /// List the declared dependencies
     #[command(long_about = "\
 One line per dependency in `config.idp`: its name, where it comes from (a path, \
 or a git URI at a commit and its version), what its hash is pinned to \
-(`unpinned` if it isn't) and what `accept_unverified` accepts of it.
+(`unpinned` if it isn't) and what `accept_waivers` accepts of it.
 
 It only reads `config.idp`: nothing is resolved or fetched, and nothing is \
 written, `.comline/` included. `--json` prints the same as JSON, with every \
