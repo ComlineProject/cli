@@ -69,7 +69,7 @@ comline-codegen-pipeline = { git = "https://github.com/ComlineProject/generation
 # profile proofs) and its case format, a public spec. Pinned by git rev.
 # Without its default `langsframew` feature, a test framework: the command runs
 # the implementation itself (src/commands/conformance.rs).
-comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "ec58d7371d8fa10656a44e220bca771f36af7143", default-features = false, features = ["std"] }
+comline-runtime-conformance = { git = "https://github.com/ComlineProject/runtime", rev = "e0e4b3bae7fd63d72268498446efcb45ccf1fc03", default-features = false, features = ["std"] }
 # `comline doc open` / `--open`: the system's default handler for a file (a
 # browser for HTML). Exact pin; no default features (`reveal` pulls in D-Bus).
 opener = { version = "=0.9.0", default-features = false }
@@ -106,8 +106,8 @@ libc = "0.2"
 # works there so far. Same runtime rev as the conformance crate, so there's one
 # `comline-runtime` in the tree. `console` is what `indicatif` draws with.
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
-comline-trace = { git = "https://github.com/ComlineProject/runtime", rev = "ec58d7371d8fa10656a44e220bca771f36af7143" }
-comline-runtime = { git = "https://github.com/ComlineProject/runtime", rev = "ec58d7371d8fa10656a44e220bca771f36af7143", default-features = false, features = ["alloc"] }
+comline-trace = { git = "https://github.com/ComlineProject/runtime", rev = "e0e4b3bae7fd63d72268498446efcb45ccf1fc03" }
+comline-runtime = { git = "https://github.com/ComlineProject/runtime", rev = "e0e4b3bae7fd63d72268498446efcb45ccf1fc03", default-features = false, features = ["alloc"] }
 console = { version = "0.15", default-features = false, features = ["ansi-parsing"] }
 
 [build-dependencies]
@@ -124,7 +124,7 @@ expectrl = "0.9"
 
 # A process to follow: the tests record as one.
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dev-dependencies]
-comline-runtime = { git = "https://github.com/ComlineProject/runtime", rev = "ec58d7371d8fa10656a44e220bca771f36af7143", default-features = false, features = ["live-trace"] }
+comline-runtime = { git = "https://github.com/ComlineProject/runtime", rev = "e0e4b3bae7fd63d72268498446efcb45ccf1fc03", default-features = false, features = ["live-trace"] }
 
 [dev-dependencies]
 assert_cmd = "2.0"
