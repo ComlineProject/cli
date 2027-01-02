@@ -1338,8 +1338,8 @@ fn validate_on_decode_off_needs_a_reason_and_is_shown() {
             "target `rust`: decoding doesn't run `@validators` checks \
              (`validate_on_decode` given up: \"checked by the gateway\")",
         ));
-    let accounts = fs::read_to_string(project.join("generated/rust/accounts.rs")).unwrap();
-    assert!(!accounts.contains("try_from"), "{accounts}");
+    let generated = fs::read_to_string(project.join("generated/rust/accounts.rs")).unwrap();
+    assert!(!generated.contains("try_from"), "{generated}");
 
     comline_cmd()
         .current_dir(&project)
@@ -1358,8 +1358,8 @@ fn validate_on_decode_off_needs_a_reason_and_is_shown() {
         .assert()
         .success()
         .stderr(predicate::str::contains("given up").not());
-    let accounts = fs::read_to_string(project.join("generated/rust/accounts.rs")).unwrap();
-    assert!(accounts.contains("try_from"), "{accounts}");
+    let generated = fs::read_to_string(project.join("generated/rust/accounts.rs")).unwrap();
+    assert!(generated.contains("try_from"), "{generated}");
 }
 
 /// A generator from before connection sets isn't sent a package with them: it
