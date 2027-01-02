@@ -894,6 +894,10 @@ fn one_process_of_a_run_is_shown_at_a_time() {
         fs::write(temp.path().join(name), "").unwrap();
         running.said(&[&format!("{name} - process "), " - ended - "]);
         running.said(&["function 5"]);
+        if name == first {
+            // It's only shown if it still runs then.
+            running.said(&["following ", second]);
+        }
     }
     assert_eq!(running.code(), Some(0));
 }
